@@ -23,6 +23,11 @@ pub const SUBSTEPS: usize = 16;
 
 const GROUND_HALF_EXTENT_M: f32 = 50.0;
 
+/// parry's hull-against-triangle contact loses its depth and normal on a triangle
+/// thousands of times the hull: on one 100 m cell a carapace on the ground read tens
+/// of metres deep along a sideways normal, and the push-out flipped an overturned crab.
+const GROUND_CELL_M: f32 = 1.0;
+
 /// Contact spring rate, Hz: at rapier's 30 (60 against the ground) a servo pressing a
 /// foot down sank it up to 9 mm, deeper than the foot is thick.
 const CONTACT_HZ: f32 = 240.0;
@@ -173,6 +178,10 @@ fn json_chunk(glb: &[u8]) -> Result<&[u8], String> {
         .ok_or_else(|| "truncated JSON chunk".into())
 }
 
+fn arena() -> TerrainGrid {
+    TerrainGrid::flat_with_cell_max(GROUND_HALF_EXTENT_M, GROUND_CELL_M)
+}
+
 impl Skeleton {
     pub fn from_glb(glb: &[u8]) -> Result<Self, String> {
         let doc: Gltf = serde_json::from_slice(json_chunk(glb)?).map_err(|e| e.to_string())?;
@@ -284,7 +293,7 @@ impl Skeleton {
     /// A headless world of flat ground with the crab spawned at `at` and not yet
     /// stepped, `SUBSTEPS` physics substeps per tick. Returns the bone entities.
     pub fn world(&self, at: Transform) -> (App, Vec<Entity>) {
-        let mut app = headless_world(Arc::new(TerrainGrid::flat(GROUND_HALF_EXTENT_M)));
+        let mut app = headless_world(Arc::new(arena()));
         app.insert_resource(TimestepMode::Fixed {
             dt: PHYSICS_DT,
             substeps: SUBSTEPS,
@@ -408,6 +417,70 @@ pub(crate) mod test_rig {
 mod tests {
     use super::test_rig::cube;
     use super::*;
+
+    #[test]
+    fn the_ground_meets_a_resting_carapace_at_its_true_depth() {
+        use bevy_rapier3d::rapier::math::Pose;
+        use bevy_rapier3d::rapier::parry::query::{
+            ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher,
+        };
+        use std::f32::consts::{PI, TAU};
+
+        let half = Vec3::new(0.026, 0.012, 0.02);
+        let mut hull: Vec<Vec3> = (0..12)
+            .flat_map(|a| (1..6).map(move |b| (a as f32 * TAU / 12.0, b as f32 * PI / 6.0)))
+            .map(|(theta, phi)| {
+                half * Vec3::new(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin())
+            })
+            .collect();
+        hull.extend([half * Vec3::Y, half * Vec3::NEG_Y]);
+        let carapace = Collider::convex_hull(&hull).unwrap();
+        let ground = arena().collider();
+        let (sunk, prediction) = (5e-4, 2e-3);
+        let mut readings = vec![];
+        for centre in [Vec2::ZERO, Vec2::new(0.25, 0.3)] {
+            for yaw in 0..24 {
+                for pitch in 0..24 {
+                    for along in -4..4 {
+                        let rot = Quat::from_rotation_y(yaw as f32 * TAU / 24.0)
+                            * Quat::from_rotation_x(pitch as f32 * TAU / 24.0);
+                        let low = hull
+                            .iter()
+                            .map(|&p| (rot * p).y)
+                            .fold(f32::INFINITY, f32::min);
+                        let x = centre.x + along as f32 * 0.01;
+                        let z = centre.y - along as f32 * 0.007;
+                        let at = Pose::from_parts(Vec3::new(x, -low - sunk, z), rot);
+                        let mut manifolds: Vec<ContactManifold<(), ()>> = vec![];
+                        DefaultQueryDispatcher
+                            .contact_manifolds(
+                                &at,
+                                &*ground.raw,
+                                &*carapace.raw,
+                                prediction,
+                                &mut manifolds,
+                                &mut None,
+                            )
+                            .unwrap();
+                        let pose_deepest = manifolds
+                            .iter()
+                            .flat_map(|m| &m.points)
+                            .map(|p| p.dist)
+                            .fold(f32::INFINITY, f32::min);
+                        assert!(pose_deepest < prediction, "no contact at {at:?}");
+                        readings.push(pose_deepest);
+                    }
+                }
+            }
+        }
+        readings.sort_by(f32::total_cmp);
+        let (deepest, median) = (readings[0], readings[readings.len() / 2]);
+        assert!((median + sunk).abs() < 1e-4, "median reading {median} m");
+        assert!(
+            deepest > -2.0 * sunk,
+            "a carapace {sunk} m into the ground read {deepest} m deep"
+        );
+    }
 
     #[test]
     fn a_hinge_s_action_is_the_inverse_of_its_target() {

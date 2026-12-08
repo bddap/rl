@@ -48,10 +48,12 @@ sets servo targets and nothing else.
   while the solver pushes it out of the ground. They spring at 240 Hz, so a foot a
   servo presses down stays on the floor. At rapier's defaults a crab holding its rest
   pose crept 4 cm in 9 s, and a trained policy's feet sank up to 9 mm. The crab spawns
-  with its lowest point 10 mm above the ground. Bodies never sleep, so a still crab
-  still answers its servos. Nothing is random but the policy, so an
-  episode replays bit for bit. An episode whose physics goes non-finite ends and
-  scores 0.
+  with its lowest point 10 mm above the ground. The ground is a heightfield in 1 m
+  cells: on one 100 m cell, parry read a carapace on the ground tens of metres deep
+  along a sideways normal, and the push-out flipped an overturned crab with no work
+  from its servos. Bodies never sleep, so a still crab still answers its servos.
+  Nothing is random but the policy, so an episode replays bit for bit. An episode
+  whose physics goes non-finite ends and scores 0.
 
 **Supported** is the state every task measures through: the carapace is tilted less
 than 45° from its rest attitude, which admits the 30° walking roll, and the carapace's

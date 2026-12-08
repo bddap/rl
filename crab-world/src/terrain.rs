@@ -36,6 +36,9 @@ const MAGIC: &[u8; 8] = b"RLTERR01";
 /// comparable to contact tolerances.
 /// 256 m keeps near-origin triangle vertices small at 129² points for the largest
 /// fixtures, instead of megabytes of zeros per world.
+/// A body thousands of times smaller than a cell needs finer cells
+/// ([`TerrainGrid::flat_with_cell_max`]): parry's contact against a triangle that
+/// much larger loses its depth and normal.
 const FLAT_CELL_MAX_M: f32 = 256.0;
 
 /// The `.terrain` metadata fields the runtime consumes; the rest of the header
@@ -146,7 +149,12 @@ impl TerrainGrid {
     /// terrain path instead of a bespoke slab or halfspace — for worlds whose expected
     /// geometry is hand-computed on a plane.
     pub fn flat(half_extent: f32) -> Self {
-        let cells = ((half_extent * 2.0) / FLAT_CELL_MAX_M).ceil().max(1.0) as usize;
+        Self::flat_with_cell_max(half_extent, FLAT_CELL_MAX_M)
+    }
+
+    /// Flat ground over ±`half_extent` in square cells no wider than `cell_max`.
+    pub fn flat_with_cell_max(half_extent: f32, cell_max: f32) -> Self {
+        let cells = ((half_extent * 2.0) / cell_max).ceil().max(1.0) as usize;
         let n = cells + 1;
         Self {
             rows: n,
