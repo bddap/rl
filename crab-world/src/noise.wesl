@@ -58,10 +58,10 @@ fn grad2(h: u32) -> vec2<f32> {
 // cell scale — a normal built from it shows the lattice as cells with ramps
 // between them (rl#373). Gradient noise puts one SLOPE per cell (value 0 at
 // every corner), so derivative energy is spread across the cell: the
-// ground_detail descents sample HERE. vnoise stays alive alongside for
-// the field/threshold/vein uses — gradient noise is zero at every lattice
-// point, so a threshold or zero-set (vein) of it would inherit exactly the
-// lattice structure this function exists to remove.
+// ground_detail descents sample HERE. The ground's meso field, tuft threshold
+// and strata use vnoise instead: gradient noise is zero at every lattice
+// point, so a threshold of it would inherit exactly the lattice structure
+// this function exists to remove.
 fn gnoise(p: vec2<f32>, seed: u32) -> f32 {
     let i = vec2<i32>(floor(p));
     let f = fract(p);

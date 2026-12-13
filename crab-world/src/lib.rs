@@ -26,7 +26,6 @@ pub mod ground;
 /// [`chord::install_chords`].
 #[cfg(feature = "render")]
 pub mod instrument;
-#[cfg(feature = "render")]
 /// The moon — THE light source (rl#374). Its plugin rides [`sky::NightSkyPlugin`].
 #[cfg(feature = "render")]
 pub mod moon;

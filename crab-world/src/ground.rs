@@ -20,7 +20,7 @@ pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundDetail>;
 /// build time instead.
 #[cfg(test)]
 #[test]
-fn scaffold_reads_no_absent_uv_channel() {
+fn ground_shader_reads_no_uv() {
     assert!(
         !include_str!("ground.wesl").contains("in.uv"),
         "ground.wesl reads in.uv, which the terrain mesh no longer carries"
@@ -32,15 +32,16 @@ fn scaffold_reads_no_absent_uv_channel() {
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct GroundDetail {
     /// x: meso mottling (tens of m), y: fine on-foot detail, z: detail-normal
-    /// strength.
+    /// strength. w is unused: WebGL2 rejects a uniform binding that is not a
+    /// multiple of 16 bytes.
     #[uniform(100)]
-    pub strengths: Vec3,
+    pub strengths: Vec4,
 }
 
 impl Default for GroundDetail {
     fn default() -> Self {
         Self {
-            strengths: Vec3::new(0.35, 0.45, 0.6),
+            strengths: Vec4::new(0.35, 0.45, 0.6, 0.0),
         }
     }
 }
@@ -97,9 +98,9 @@ pub struct GroundMaterialPlugin;
 
 impl Plugin for GroundMaterialPlugin {
     fn build(&self, app: &mut App) {
+        // Embedded, so a misnamed file is a BUILD error.
         bevy::shader::load_shader_library!(app, "noise.wesl");
         bevy::shader::load_shader_library!(app, "ground_detail.wesl");
-        // Compiled in, so a misnamed file is a BUILD error.
         bevy::shader::load_shader_library!(app, "ground.wesl");
         app.add_plugins(MaterialPlugin::<GroundMaterial>::default())
             .init_resource::<GroundAnchor>()

@@ -27,7 +27,7 @@ import package::ground_detail::{fine_color, relief_normal};
 const GROUND_REFLECTANCE: f32 = 0.8;
 
 // x: meso, y: grain, z: relief (GroundDetail::strengths, ground.rs).
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> strengths: vec3<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> strengths: vec4<f32>;
 
 @fragment
 fn fragment(
