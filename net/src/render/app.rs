@@ -24,7 +24,7 @@ pub enum AppPhase {
     Playing,
 }
 
-pub fn build_windowed_app(boot: Boot, view: crab_world::BootView) -> anyhow::Result<App> {
+pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::Result<App> {
     let mut app = App::new();
     let window = Window {
         title: "Giant Crab Rescue".into(),
@@ -48,12 +48,10 @@ pub fn build_windowed_app(boot: Boot, view: crab_world::BootView) -> anyhow::Res
     #[cfg(target_family = "wasm")]
     crab_world::assets::register_web_asset_source(&mut app);
     app.add_plugins(crab_world::app_boot::base_plugins(Some(window)));
-    app.add_plugins(crab_world::sky::NightSkyPlugin { moon: view.moon });
+    app.add_plugins(crab_world::sky::NightSkyPlugin { moon });
     super::audio::install(&mut app);
     super::ambience::install(&mut app);
-    app.add_plugins(crab_world::physics::ArenaWorldPlugin {
-        ground_look: view.ground_look,
-    });
+    app.add_plugins(crab_world::physics::ArenaWorldPlugin);
     install_craft_physics(&mut app);
     app.init_state::<AppPhase>();
 
@@ -160,7 +158,7 @@ pub fn build_windowed_app(boot: Boot, view: crab_world::BootView) -> anyhow::Res
         }
     }
 
-    super::view_knobs::register(&mut app);
+    super::vehicle_view::register(&mut app);
 
     Ok(app)
 }

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
 #[cfg(feature = "render")]
-use crate::ground::{GroundDetail, GroundLook, GroundMaterial, GroundMaterialPlugin};
+use crate::ground::{GroundDetail, GroundMaterial, GroundMaterialPlugin};
 
 use crate::terrain::{Terrain, TerrainGrid};
 
@@ -27,9 +27,7 @@ impl Plugin for PhysicsWorldPlugin {
 /// committed gcr bake plus the visible dressing — so the windowed client and the
 /// screenshot scaffold cannot drift apart.
 #[cfg(feature = "render")]
-pub struct ArenaWorldPlugin {
-    pub ground_look: GroundLook,
-}
+pub struct ArenaWorldPlugin;
 
 #[cfg(feature = "render")]
 impl Plugin for ArenaWorldPlugin {
@@ -37,9 +35,7 @@ impl Plugin for ArenaWorldPlugin {
         app.add_plugins(PhysicsWorldPlugin {
             grid: TerrainGrid::gcr(),
         });
-        app.add_plugins(GroundMaterialPlugin {
-            initial: self.ground_look,
-        });
+        app.add_plugins(GroundMaterialPlugin);
         app.add_plugins(crate::scatter::ScatterPlugin);
         app.add_systems(Startup, setup_arena_visuals);
         // Update, not Startup: cameras spawn after Startup in some modes (same
@@ -59,8 +55,6 @@ fn setup_arena_visuals(
     terrain: Res<Terrain>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GroundMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    look: Res<GroundLook>,
 ) {
     // The directional light is the moon's (`crate::moon`, via NightSkyPlugin);
     // only the ambient starlight floor lives here.
@@ -75,10 +69,6 @@ fn setup_arena_visuals(
     // (biome bands); everything finer is the procedural world-space detail layer in
     // [`GroundDetail`]'s fragment shader (rl#304, which also carries the optic-flow
     // cue) — inside the one ground path, never a second surface.
-    // The hydrology bake (rl#323): wetness + standing water derived from the SAME
-    // grid as the mesh and collider, so the watershed look's moisture agrees with
-    // the silhouette by construction.
-    let moisture = images.add(crate::moisture::MoistureMap::bake(&terrain).image());
     commands.spawn((
         crate::ground::GroundMesh,
         Mesh3d(meshes.add(terrain.mesh())),
@@ -88,11 +78,7 @@ fn setup_arena_visuals(
                 perceptual_roughness: 0.95,
                 ..default()
             },
-            extension: GroundDetail::new(
-                *look,
-                moisture,
-                Vec2::new(terrain.extent_x(), terrain.extent_z()),
-            ),
+            extension: GroundDetail::default(),
         })),
         Transform::IDENTITY,
     ));

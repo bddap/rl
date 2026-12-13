@@ -73,6 +73,6 @@ pub fn run_game(config: GameConfig) -> Result<()> {
             }
         }
     };
-    build_windowed_app(boot, config.view.resolve())?.run();
+    build_windowed_app(boot, config.view.moon())?.run();
     Ok(())
 }

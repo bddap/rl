@@ -27,7 +27,6 @@ pub mod ground;
 #[cfg(feature = "render")]
 pub mod instrument;
 #[cfg(feature = "render")]
-pub mod moisture;
 /// The moon — THE light source (rl#374). Its plugin rides [`sky::NightSkyPlugin`].
 #[cfg(feature = "render")]
 pub mod moon;
@@ -47,11 +46,6 @@ pub mod wav;
 #[cfg(feature = "render")]
 #[derive(clap::Args, Debug, Clone, Copy, Default)]
 pub struct RenderArgs {
-    /// Which ground look to boot in (rl#304). The in-game toggle walks the same set;
-    /// this is the same one field, pre-set, so an evidence shot exercises the swap
-    /// the keybind does.
-    #[arg(long, env = "RL_GROUND_LOOK", value_enum)]
-    pub ground_look: Option<ground::GroundLook>,
     /// Moon compass direction, degrees around +Y (rl#374). Setting this (or
     /// elevation) freezes sky motion so the pose holds; add --moon-timescale
     /// to move anyway.
@@ -94,19 +88,12 @@ pub fn parse_finite_f32(s: &str) -> Result<f32, String> {
 
 #[cfg(feature = "render")]
 impl RenderArgs {
-    pub fn resolve(self) -> BootView {
-        BootView {
-            ground_look: self.ground_look.unwrap_or_default(),
-            moon: self.boot_moon(),
-        }
-    }
-
     /// The boot [`moon::Moon`]: defaults overlaid with whatever knobs were
     /// passed. An explicit pose (azimuth or elevation) implies a frozen sky —
     /// motion would overwrite the posed angles on the first frame, so unless
     /// the timescale is ALSO explicit, posing zeroes it (self-correcting: you
     /// asked for that pose, you keep it).
-    fn boot_moon(self) -> moon::Moon {
+    pub fn moon(self) -> moon::Moon {
         let moon = moon::Moon::default();
         let posed = self.moon_azimuth_deg.is_some() || self.moon_elevation_deg.is_some();
         moon::Moon {
@@ -121,50 +108,6 @@ impl RenderArgs {
     }
 }
 
-/// The resolved boot state of every runtime-cyclable view knob, so adding one does not
-/// grow every app-builder signature.
-#[cfg(feature = "render")]
-#[derive(Debug, Clone, Copy)]
-pub struct BootView {
-    pub ground_look: ground::GroundLook,
-    /// Boot values for the moon knobs (rl#374); the resource stays live-tweakable.
-    pub moon: moon::Moon,
-}
-
-/// A view knob whose states ARE the values of its CLI flag. Blanket, so it names the
-/// concept without anyone implementing it — and lets crates without a clap dependency
-/// (`net`'s toggles) bound on it.
-pub trait CyclableView: clap::ValueEnum + PartialEq + Copy {}
-impl<T: clap::ValueEnum + PartialEq + Copy> CyclableView for T {}
-
-/// Every state of a view knob, in clap declaration order — for callers without a clap
-/// dependency (`net`'s per-variant chord dispatch, rl#330 stage 5).
-pub fn view_variants<T: CyclableView>() -> &'static [T] {
-    T::value_variants()
-}
-
-/// Advance a view knob one step, wrapping. The cycle order is clap's declaration
-/// order — the very list the knob's flag accepts — so a knob has ONE set of states
-/// and no hand-written `next` to forget a variant in.
-pub fn next_view_variant<T: CyclableView>(current: T) -> T {
-    let all = T::value_variants();
-    let i = all
-        .iter()
-        .position(|v| *v == current)
-        .expect("a value enum's variants include every value of the type");
-    all[(i + 1) % all.len()]
-}
-
-/// A view knob's canonical name — what you'd type after its flag, so the readout and
-/// the CLI never spell a state two ways.
-pub fn view_variant_name<T: CyclableView>(current: &T) -> String {
-    current
-        .to_possible_value()
-        .expect("a view knob has no skipped variants")
-        .get_name()
-        .to_string()
-}
-
 #[cfg(all(test, feature = "render"))]
 mod render_args_tests {
     use super::*;
@@ -175,21 +118,21 @@ mod render_args_tests {
     #[test]
     fn posing_the_moon_freezes_motion() {
         assert_eq!(
-            RenderArgs::default().boot_moon().timescale,
+            RenderArgs::default().moon().timescale,
             moon::DEFAULT_TIMESCALE
         );
         let posed = RenderArgs {
             moon_elevation_deg: Some(40.0),
             ..Default::default()
         }
-        .boot_moon();
+        .moon();
         assert_eq!((posed.timescale, posed.elevation_deg), (0.0, 40.0));
         let posed_moving = RenderArgs {
             moon_azimuth_deg: Some(100.0),
             moon_timescale: Some(moon::DEFAULT_TIMESCALE),
             ..Default::default()
         }
-        .boot_moon();
+        .moon();
         assert_eq!(posed_moving.timescale, moon::DEFAULT_TIMESCALE);
     }
 }

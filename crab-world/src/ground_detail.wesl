@@ -1,7 +1,5 @@
-// ground_detail — the always-on high-frequency ground layer (rl#333 seam 2):
-// the rl#324 adaptive descents. One copy, called only by the ground scaffold
-// (ground.wesl), so every look composes with it by construction and a taste pass
-// on on-foot detail is one edit.
+// ground_detail — the high-frequency ground layer: the rl#324 adaptive
+// descents, called by ground.wesl.
 
 // gnoise, not vnoise, in BOTH descents (rl#373): these are the two places the
 // value-noise lattice reached the eye — see noise::gnoise for why.
@@ -24,19 +22,7 @@ import package::noise::{gnoise, footprint_fade, grain_fade, ROT};
 // Distant ground exits after one test — fw alone decides, so the loop is
 // quad-coherent and the near-fullscreen far ground pays nothing.
 // Each octave rotated by ROT from the last (why that angle: noise).
-// `gain` is the scaffold's composed grain strength (`strengths.z * art.grain`)
-// — inside the function, like relief_normal's, so both seams share one contract
-// (pass the composed gain, get the finished contribution) and a zero-gain look
-// skips the descent entirely instead of paying it and multiplying by nothing.
 fn fine_color(p: vec2<f32>, fw: f32, gain: f32) -> f32 {
-    // Exact-zero gate, not a relief_normal-style threshold: a threshold on
-    // gain*fade drops sub-LSB contributions and breaks this module's
-    // identical-output guarantee (measured: 188 px shift 1 LSB at 0.001). The
-    // subpixel early-out is already the loop's first break; this only spares a
-    // gain=0 look the descent.
-    if gain == 0.0 {
-        return 0.0;
-    }
     var fine_n = 0.0;
     var q = p;
     var wl = 2.6;
@@ -69,8 +55,7 @@ fn fine_color(p: vec2<f32>, fw: f32, gain: f32) -> f32 {
 // step scales with the wavelength so each octave's gradient stays honest;
 // per-octave gradient weight falls slower than the color amplitude (relief keeps
 // more of its punch as it refines — pebbles under moonlight, not blur).
-// `gain` is the scaffold's composed relief strength (`strengths.w * art.relief`);
-// at or below the fade threshold the incoming normal passes through untouched.
+// At or below the fade threshold the incoming normal passes through untouched.
 fn relief_normal(p: vec2<f32>, fw: f32, n: vec3<f32>, gain: f32) -> vec3<f32> {
     if gain * footprint_fade(0.45, fw) <= 0.001 {
         return n;

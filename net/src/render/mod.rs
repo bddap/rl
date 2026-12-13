@@ -96,7 +96,6 @@ mod screenshot;
 #[cfg(test)]
 mod tests;
 mod vehicle_view;
-mod view_knobs;
 
 /// The windowed client's per-save data dir: `$XDG_DATA_HOME|~/.local/share` +
 /// `giant-crab-rescue`. `None` (no HOME at all) means callers run unpersisted

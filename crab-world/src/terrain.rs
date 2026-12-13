@@ -120,31 +120,6 @@ impl TerrainGrid {
         })
     }
 
-    /// Build a grid from raw i16 heights THROUGH the real artifact codec — encode,
-    /// then [`Self::parse`] — because the parse path (datum shift included) IS the
-    /// seam every production grid rides; a field-struct fixture would skip it. The
-    /// one test-fixture constructor: hand-rolled `RLTERR01` framings in test modules
-    /// fold here (rl#318 review).
-    #[cfg(test)]
-    pub(crate) fn test_grid(
-        rows: usize,
-        cols: usize,
-        cell_size_m: f32,
-        height_scale: f32,
-        heights: &[i16],
-    ) -> Self {
-        let meta = format!(
-            r#"{{"rows":{rows},"cols":{cols},"cell_size_m":{cell_size_m},"height_scale":{height_scale}}}"#
-        );
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend((meta.len() as u32).to_le_bytes());
-        bytes.extend(meta.as_bytes());
-        for h in heights {
-            bytes.extend(h.to_le_bytes());
-        }
-        Self::parse(&bytes).expect("test grid artifact parses")
-    }
-
     /// A constant y=0 grid spanning ±`half_extent`, expressed through the one
     /// terrain path instead of a bespoke slab or halfspace — for worlds whose expected
     /// geometry is hand-computed on a plane.
@@ -195,24 +170,6 @@ impl TerrainGrid {
 
     fn at(&self, row: usize, col: usize) -> f32 {
         self.heights[row * self.cols + col]
-    }
-
-    /// (rows, cols) — the hydrology bake (moisture.rs) walks the raw grid.
-    #[cfg(feature = "render")]
-    pub(crate) fn dims(&self) -> (usize, usize) {
-        (self.rows, self.cols)
-    }
-
-    /// World meters per cell edge.
-    #[cfg(feature = "render")]
-    pub(crate) fn cell_m(&self) -> f32 {
-        self.cell
-    }
-
-    /// The raw height samples, row-major `[row * cols + col]`.
-    #[cfg(feature = "render")]
-    pub(crate) fn heights_row_major(&self) -> &[f32] {
-        &self.heights
     }
 
     /// Surface height at world `(x, z)` — exact on the collider's triangles: parry's
@@ -294,7 +251,7 @@ impl TerrainGrid {
         let mut positions = Vec::with_capacity(rows * cols);
         let mut normals = Vec::with_capacity(rows * cols);
         let mut colors = Vec::with_capacity(rows * cols);
-        // No UV channel: the ground looks derive their procedural detail from
+        // No UV channel: the ground shader derives its procedural detail from
         // `world_position.xz`, which [`crate::ground::apply_ground_anchor`] keeps
         // anchor-relative — small, hence precise, everywhere play happens (rl#334,
         // rl#354) — by translating the mesh's entity, not its vertices.

@@ -8,17 +8,10 @@ pub struct GcrControls;
 /// route per action, enforced by `assert_scheme_well_formed`. A bare modifier tap
 /// (the empty code) is deliberately unassigned: X is de-overloaded — vehicle
 /// switching is a code per vehicle, not a tap verb (the ↑-family = the sky craft,
-/// ↓↓ = back to the ground). Every art variant is its own entry (stage 5): ground
-/// looks under `v` — `v^` is ALL the night blooms (4 taps), `v<`/`v>` the other looks (3 taps) — so each
-/// tap descends one family wing on the combo map. No ground code starts `vv` — an early
-/// release mid-look-code must never execute ExitVehicle. Quit's code is ≥2 taps
+/// ↓↓ = back to the ground). Quit's code is ≥2 taps
 /// longer than every other — one stray tap after any registered code can never end
 /// the round (the chord replacement for the old timed hold-to-quit guard; a couch kid
 /// mashing d-pad stays in the round).
-/// The moon-song family root (rl#374): every `^v…` code is a moon song and vice
-/// versa — the one structural key both family-shape tests filter on.
-pub const MOON_FAMILY: &[ChordDir] = &[ChordDir::Up, ChordDir::Down];
-
 pub const GCR_CHORDS: ChordRegistry<Action> = ChordRegistry::new(&[
     ChordEntry {
         code: &[ChordDir::Up, ChordDir::Left],
@@ -34,157 +27,6 @@ pub const GCR_CHORDS: ChordRegistry<Action> = ChordRegistry::new(&[
         code: &[ChordDir::Down, ChordDir::Down],
         action: Action::ExitVehicle,
         label: "Exit to foot",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Up, ChordDir::Up, ChordDir::Up],
-        action: Action::GroundNightBloom,
-        label: "Ground: bloom",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Up, ChordDir::Up, ChordDir::Down],
-        action: Action::GroundNightBloomAurora,
-        label: "Ground: bloom aurora",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Up, ChordDir::Up, ChordDir::Left],
-        action: Action::GroundNightBloomEmber,
-        label: "Ground: bloom ember",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Up, ChordDir::Up, ChordDir::Right],
-        action: Action::GroundNightBloomFrost,
-        label: "Ground: bloom frost",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Up, ChordDir::Down, ChordDir::Up],
-        action: Action::GroundNightBloomRose,
-        label: "Ground: bloom rose",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Up, ChordDir::Down, ChordDir::Down],
-        action: Action::GroundNightBloomFiligree,
-        label: "Ground: bloom filigree",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Left, ChordDir::Up],
-        action: Action::GroundShipped,
-        label: "Ground: shipped",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Left, ChordDir::Down],
-        action: Action::GroundPatternedGround,
-        label: "Ground: patterned",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Left, ChordDir::Left],
-        action: Action::GroundWindCombed,
-        label: "Ground: wind-combed",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Left, ChordDir::Right],
-        action: Action::GroundCrackedLoam,
-        label: "Ground: cracked loam",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Right, ChordDir::Down],
-        action: Action::GroundWatershed,
-        label: "Ground: watershed",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Right, ChordDir::Left],
-        action: Action::GroundWatershedNaturalist,
-        label: "Ground: naturalist",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Right, ChordDir::Right],
-        action: Action::GroundWatershedNocturne,
-        label: "Ground: nocturne",
-    },
-    // The moon song suite (rl#374): `^v` — reach up, pull down — is the moon family
-    // root (the last free wing under `^`), each 3-tap wing a knob family (`^v^` phase,
-    // `^vv` hue, `^v<` tempo, `^v>` pose), the 4th tap the value. All depth 4: deep
-    // enough that every root and wing stays a benign unassigned prefix, and 2 under
-    // Quit's 6 so the quit margin holds. What each song DOES lives in
-    // `crab_world::moon::MoonSong` — this table only assigns its codes.
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Up, ChordDir::Up],
-        action: Action::MoonFull,
-        label: "Moon: full",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Up, ChordDir::Right],
-        action: Action::MoonWaxing,
-        label: "Moon: waxing",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Up, ChordDir::Left],
-        action: Action::MoonWaning,
-        label: "Moon: waning",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Up, ChordDir::Down],
-        action: Action::MoonNew,
-        label: "Moon: new",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Down, ChordDir::Up],
-        action: Action::MoonSilver,
-        label: "Moon: silver",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Down, ChordDir::Left],
-        action: Action::MoonBlood,
-        label: "Moon: blood",
-    },
-    ChordEntry {
-        code: &[
-            ChordDir::Up,
-            ChordDir::Down,
-            ChordDir::Down,
-            ChordDir::Right,
-        ],
-        action: Action::MoonHarvest,
-        label: "Moon: harvest",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Down, ChordDir::Down],
-        action: Action::MoonVerdant,
-        label: "Moon: verdant",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Left, ChordDir::Up],
-        action: Action::MoonDrift,
-        label: "Moon: drift",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Left, ChordDir::Left],
-        action: Action::MoonFreeze,
-        label: "Moon: freeze",
-    },
-    ChordEntry {
-        code: &[
-            ChordDir::Up,
-            ChordDir::Down,
-            ChordDir::Left,
-            ChordDir::Right,
-        ],
-        action: Action::MoonGallop,
-        label: "Moon: gallop",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Down, ChordDir::Right, ChordDir::Up],
-        action: Action::MoonZenith,
-        label: "Moon: zenith",
-    },
-    ChordEntry {
-        code: &[
-            ChordDir::Up,
-            ChordDir::Down,
-            ChordDir::Right,
-            ChordDir::Down,
-        ],
-        action: Action::MoonRise,
-        label: "Moon: rise",
     },
     ChordEntry {
         code: &[ChordDir::Right],
@@ -232,38 +74,6 @@ pub enum Action {
     BoardPlane,
     BoardShip,
     ExitVehicle,
-    // One action per ground look (rl#330 stage 5) — direct selection, no Cycle verbs.
-    // The render-gated `ViewKnob::action` map matches these exhaustively, so a new
-    // `GroundLook` variant without an action is a compile error there.
-    GroundShipped,
-    GroundNightBloom,
-    GroundPatternedGround,
-    GroundWindCombed,
-    GroundCrackedLoam,
-    GroundWatershed,
-    GroundWatershedNaturalist,
-    GroundWatershedNocturne,
-    GroundNightBloomAurora,
-    GroundNightBloomEmber,
-    GroundNightBloomFrost,
-    GroundNightBloomRose,
-    GroundNightBloomFiligree,
-    // One action per moon song (rl#374) — the `^v` family. The render-gated
-    // `moon_songs` map in net/src/render matches `MoonSong::ALL` exhaustively, so a
-    // new song without an action is a compile error there.
-    MoonFull,
-    MoonWaxing,
-    MoonWaning,
-    MoonNew,
-    MoonSilver,
-    MoonBlood,
-    MoonHarvest,
-    MoonVerdant,
-    MoonDrift,
-    MoonFreeze,
-    MoonGallop,
-    MoonZenith,
-    MoonRise,
     /// The rl#326 debug overlay (fps / sim ms / frame graph), reachable without a
     /// keyboard — the TV/couch slideshow-diagnosis affordance (rl#331).
     ToggleDebugOverlay,
@@ -423,9 +233,8 @@ impl ControlScheme for GcrControls {
     }
 }
 
-// The command verbs (the per-vehicle boards/exit, ground looks, moon songs, Restart,
-// Quit) have NO rows here: they are chord codes in [`GCR_CHORDS`] and a
-// second trigger route is a
+// The command verbs (the per-vehicle boards/exit, Restart, Quit) have NO rows
+// here: they are chord codes in [`GCR_CHORDS`] and a second trigger route is a
 // well-formedness error. What remains is analog/held state plus menu nav and the
 // hold-to-reveal legend — reads the chord system's execute-on-release can't express.
 pub const BINDINGS: [Binding<GcrControls>; 22] = [
@@ -751,7 +560,7 @@ mod tests {
         Device, Glyph, assert_scheme_well_formed, binding, legend, reveal_glyph,
     };
 
-    const ALL_ACTIONS: [Action; 54] = [
+    const ALL_ACTIONS: [Action; 28] = [
         Action::MoveForward,
         Action::MoveBack,
         Action::StrafeLeft,
@@ -766,32 +575,6 @@ mod tests {
         Action::BoardPlane,
         Action::BoardShip,
         Action::ExitVehicle,
-        Action::GroundShipped,
-        Action::GroundNightBloom,
-        Action::GroundPatternedGround,
-        Action::GroundWindCombed,
-        Action::GroundCrackedLoam,
-        Action::GroundWatershed,
-        Action::GroundWatershedNaturalist,
-        Action::GroundWatershedNocturne,
-        Action::GroundNightBloomAurora,
-        Action::GroundNightBloomEmber,
-        Action::GroundNightBloomFrost,
-        Action::GroundNightBloomRose,
-        Action::GroundNightBloomFiligree,
-        Action::MoonFull,
-        Action::MoonWaxing,
-        Action::MoonWaning,
-        Action::MoonNew,
-        Action::MoonSilver,
-        Action::MoonBlood,
-        Action::MoonHarvest,
-        Action::MoonVerdant,
-        Action::MoonDrift,
-        Action::MoonFreeze,
-        Action::MoonGallop,
-        Action::MoonZenith,
-        Action::MoonRise,
         Action::ToggleDebugOverlay,
         Action::RevealControls,
         Action::PlaneAttitude,
@@ -835,38 +618,6 @@ mod tests {
         // The 1-tap ^ and v are deliberately unassigned (family roots, not verbs).
         assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Up]), None);
         assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Down]), None);
-        // Ground looks are the v-family: v^ is all the night blooms, v</v> the rest.
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Up, ChordDir::Up, ChordDir::Up]),
-            Some(Action::GroundNightBloom)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Up, ChordDir::Down, ChordDir::Down]),
-            Some(Action::GroundNightBloomFiligree)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Left, ChordDir::Up]),
-            Some(Action::GroundShipped)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Right, ChordDir::Down]),
-            Some(Action::GroundWatershed)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Right, ChordDir::Left]),
-            Some(Action::GroundWatershedNaturalist)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Right, ChordDir::Right]),
-            Some(Action::GroundWatershedNocturne)
-        );
-        // The v^ family is EXACTLY the night blooms — a non-bloom slipped under v^
-        // (or a bloom outside it) breaks the menu's family grouping.
-        for e in GCR_CHORDS.entries() {
-            let is_bloom_code = e.code.starts_with(&[ChordDir::Down, ChordDir::Up]);
-            let is_bloom_label = e.label.starts_with("Ground: bloom");
-            assert_eq!(is_bloom_code, is_bloom_label, "{:?} misfiled", e.action);
-        }
         assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Left]), None);
         assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Right]), Some(Action::Restart));
         assert_eq!(
@@ -884,42 +635,6 @@ mod tests {
             ]),
             Some(Action::Quit)
         );
-    }
-
-    /// The `^v` family is EXACTLY the moon songs (rl#374), every code depth 4: the
-    /// family roots and wings (`^v`, `^v^`, `^vv`, `^v<`, `^v>`) stay benign
-    /// unassigned prefixes, and depth 4 keeps Quit's ≥2-tap margin.
-    #[test]
-    fn moon_family_is_exactly_the_moon_songs() {
-        for e in GCR_CHORDS.entries() {
-            let in_family = e.code.starts_with(MOON_FAMILY);
-            let is_song = e.label.starts_with("Moon: ");
-            assert_eq!(in_family, is_song, "{:?} misfiled", e.action);
-            if is_song {
-                assert_eq!(e.code.len(), 4, "{:?} is not depth 4", e.action);
-            }
-        }
-        // Entry-count ⟺ MoonSong::ALL lives in net's render tests — `moon` is
-        // render-gated in crab-world, and this test mod compiles without render.
-    }
-
-    /// No ground-look code may start with ExitVehicle's `vv`: releasing one tap early
-    /// mid-look-code would otherwise dismount the player over an art tweak.
-    #[test]
-    fn no_ground_code_hides_behind_exit_vehicle() {
-        let exit = GCR_CHORDS
-            .entries()
-            .iter()
-            .find(|e| e.action == Action::ExitVehicle)
-            .unwrap()
-            .code;
-        for e in GCR_CHORDS.entries() {
-            assert!(
-                e.action == Action::ExitVehicle || !e.code.starts_with(exit),
-                "{:?}'s code starts with ExitVehicle's",
-                e.action
-            );
-        }
     }
 
     /// Quit replaced the timed hold-to-quit guard, so it must stay the hardest command
@@ -962,32 +677,6 @@ mod tests {
                 | Action::BoardPlane
                 | Action::BoardShip
                 | Action::ExitVehicle
-                | Action::GroundShipped
-                | Action::GroundNightBloom
-                | Action::GroundPatternedGround
-                | Action::GroundWindCombed
-                | Action::GroundCrackedLoam
-                | Action::GroundWatershed
-                | Action::GroundWatershedNaturalist
-                | Action::GroundWatershedNocturne
-                | Action::GroundNightBloomAurora
-                | Action::GroundNightBloomEmber
-                | Action::GroundNightBloomFrost
-                | Action::GroundNightBloomRose
-                | Action::GroundNightBloomFiligree
-                | Action::MoonFull
-                | Action::MoonWaxing
-                | Action::MoonWaning
-                | Action::MoonNew
-                | Action::MoonSilver
-                | Action::MoonBlood
-                | Action::MoonHarvest
-                | Action::MoonVerdant
-                | Action::MoonDrift
-                | Action::MoonFreeze
-                | Action::MoonGallop
-                | Action::MoonZenith
-                | Action::MoonRise
                 | Action::ToggleDebugOverlay
                 | Action::RevealControls
                 | Action::PlaneAttitude

@@ -44,7 +44,7 @@ pub(crate) struct Args {
     chord: ChordScriptArgs,
 
     /// Capture this many frames as `<out-stem>.NNNN.png` instead of one shot —
-    /// evidence clips for the animated ground looks (assemble with ffmpeg).
+    /// evidence clips (assemble with ffmpeg).
     #[arg(long)]
     anim_frames: Option<u32>,
     /// Render frames between captured anim frames (60 = 1 s of shader time).
@@ -110,7 +110,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .with_fov(args.cam_fov)
         .with_anim(args.anim_frames.map(|count| (count, args.anim_every)));
     let pack = net_proto::sim::Input::new(0.0, 1.0, args.pack_look_yaw, 0);
-    let mut app = render::build_screenshot_app(client, cfg, args.render.resolve(), pack);
+    let mut app = render::build_screenshot_app(client, cfg, args.render.moon(), pack);
     if args.debug_overlay {
         app.insert_resource(crab_world::debug_overlay::DebugOverlay { visible: true });
     }

@@ -15,9 +15,9 @@ pub const NIGHT_CLEAR: Color = Color::srgb(0.02, 0.03, 0.09);
 /// The look's math lives in the shader; the Rust side spawns the triangle and
 /// feeds it the moon uniforms.
 ///
-/// Carries the moon's boot knobs as a plugin field (same idiom as
-/// `ArenaWorldPlugin { ground_look }`): a surface cannot get a sky without
-/// stating its moon, so the disc and its light can never be forgotten apart.
+/// Carries the moon's boot knobs as a plugin field: a surface cannot get a sky
+/// without stating its moon, so the disc and its light can never be forgotten
+/// apart.
 pub struct NightSkyPlugin {
     pub moon: crate::moon::Moon,
 }

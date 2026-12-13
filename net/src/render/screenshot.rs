@@ -15,10 +15,10 @@ use std::time::Duration;
 pub fn build_screenshot_app(
     client: ClientSim,
     cfg: ScreenshotConfig,
-    view: crab_world::BootView,
+    moon: crab_world::moon::Moon,
     pack: Input,
 ) -> App {
-    let mut app = offscreen_app_scaffold(view);
+    let mut app = offscreen_app_scaffold(moon);
     let coord = coordinator(None, client.peers(), client.me(), client.sim().clone());
     insert_core(&mut app, client, coord);
     app.insert_resource(ScriptedPackInput(pack));
@@ -30,16 +30,16 @@ pub fn build_net_screenshot_app(
     client: ClientSim,
     net: NetDriver,
     cfg: ScreenshotConfig,
-    view: crab_world::BootView,
+    moon: crab_world::moon::Moon,
 ) -> App {
-    let mut app = offscreen_app_scaffold(view);
+    let mut app = offscreen_app_scaffold(moon);
     let coord = coordinator(Some(net), client.peers(), client.me(), client.sim().clone());
     insert_core(&mut app, client, coord);
     finish_offscreen_app(&mut app, cfg);
     app
 }
 
-fn offscreen_app_scaffold(view: crab_world::BootView) -> App {
+fn offscreen_app_scaffold(moon: crab_world::moon::Moon) -> App {
     let mut app = App::new();
     app.add_plugins(crab_world::app_boot::base_plugins(None));
     // The screenshot app has no menu: its round is installed before the first frame, so it is
@@ -50,10 +50,8 @@ fn offscreen_app_scaffold(view: crab_world::BootView) -> App {
     app.add_plugins(bevy::app::ScheduleRunnerPlugin::run_loop(
         Duration::from_secs_f64(1.0 / 60.0),
     ));
-    app.add_plugins(crab_world::sky::NightSkyPlugin { moon: view.moon });
-    app.add_plugins(crab_world::physics::ArenaWorldPlugin {
-        ground_look: view.ground_look,
-    });
+    app.add_plugins(crab_world::sky::NightSkyPlugin { moon });
+    app.add_plugins(crab_world::physics::ArenaWorldPlugin);
     super::app::install_craft_physics(&mut app);
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
         Duration::from_secs_f64(TICK_DT),
@@ -103,7 +101,7 @@ fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
                 // timescales).
                 .after(crab_world::moon::MoonMotionSet),
         );
-    super::view_knobs::register(app);
+    super::vehicle_view::register(app);
 }
 
 /// Per-frame virtual clock for the offscreen apps (rl#371): replaces the scaffold's
