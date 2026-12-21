@@ -16,8 +16,6 @@ const HEIGHT_SCALE: f32 = 0.05;
 const CARAPACE_INPUTS: usize = 10;
 const WALK_INPUTS: usize = 3;
 const STRIDE_INPUTS: usize = 7;
-/// The share of its distance to the readout's targets the action covers each tick.
-const CATCH_UP: f32 = 0.25;
 
 /// The shared appendage readout, one appendage's view to its servo targets: each
 /// target the tanh of a weighted sum of the view. `weights` is row-major, one row of
@@ -215,9 +213,7 @@ impl Anatomy {
         obs.bones[0].pose.translation.y / HEIGHT_SCALE
     }
 
-    /// Every appendage's view, concatenated in appendage order. `action` is the one
-    /// last sent to the servos, in hinge order.
-    fn views(&self, obs: &Observation, action: &[f32]) -> Vec<f32> {
+    fn views(&self, obs: &Observation) -> Vec<f32> {
         let (unit, rate) = self.joints(obs);
         let [gravity, vel, angvel] = self.carapace(obs);
         let walk = self.walk(obs);
@@ -231,7 +227,7 @@ impl Anatomy {
             };
             out.extend(a.hinges.iter().map(|&h| unit[h]));
             out.extend(a.hinges.iter().map(|&h| rate[h]));
-            out.extend(a.hinges.iter().map(|&h| action[h]));
+            out.extend(a.hinges.iter().map(|&h| obs.servo_targets[h]));
             out.extend((gravity * vector).to_array());
             out.extend((vel * vector).to_array());
             out.extend((angvel * pseudo).to_array());
@@ -248,11 +244,11 @@ impl Anatomy {
 
     /// `targets` are appendage-ordered, as the readout emits them; `action` is in
     /// hinge order.
-    fn follow(&self, targets: &[f32], action: &mut [f32]) {
+    fn reorder(&self, targets: &[f32], action: &mut [f32]) {
         let n = self.appendage_hinges();
         for (a, t) in self.appendages.iter().zip(targets.chunks_exact(n)) {
             for (&h, &t) in a.hinges.iter().zip(t) {
-                action[h] += CATCH_UP * (t - action[h]);
+                action[h] = t;
             }
         }
     }
@@ -274,8 +270,7 @@ fn stride(side: f32, [sin, cos]: [f32; 2]) -> [f32; STRIDE_INPUTS] {
     ]
 }
 
-/// An [`Actor`] driving a rig: each tick the action moves toward the targets the
-/// readout gives every appendage.
+/// An [`Actor`] driving a rig.
 #[derive(Clone)]
 pub struct Driver {
     anatomy: Anatomy,
@@ -294,11 +289,11 @@ impl Policy for Driver {
     fn act(&mut self, obs: &Observation, action: &mut [f32]) {
         let targets: Vec<f32> = self
             .anatomy
-            .views(obs, action)
+            .views(obs)
             .chunks_exact(self.actor.inputs)
             .flat_map(|view| self.actor.targets(view))
             .collect();
-        self.anatomy.follow(&targets, action);
+        self.anatomy.reorder(&targets, action);
     }
 }
 
@@ -332,6 +327,7 @@ mod tests {
             bone.angvel = Vec3::new(1.5 * k, -0.7 * k, 0.4);
         }
         obs.hinges = vec![0.3, -0.2, 0.5, -0.4];
+        obs.servo_targets.clone_from(&obs.hinges);
         obs
     }
 
@@ -363,6 +359,7 @@ mod tests {
             .iter()
             .map(|&b| obs.hinges[hinge_bones.iter().position(|&o| o == swap(b)).unwrap()])
             .collect();
+        out.servo_targets.clone_from(&out.hinges);
         out
     }
 
@@ -372,10 +369,7 @@ mod tests {
         let anatomy = Anatomy::new(&skeleton).unwrap();
         let obs = uneven(&skeleton);
         let mirrored = mirror(&obs, &skeleton);
-        let (a, b) = (
-            anatomy.views(&obs, &obs.hinges),
-            anatomy.views(&mirrored, &mirrored.hinges),
-        );
+        let (a, b) = (anatomy.views(&obs), anatomy.views(&mirrored));
         let n = anatomy.view_size();
         let view = |v: &[f32], k: usize| v[k * n..(k + 1) * n].to_vec();
         let (left, right) = sides(&anatomy);
@@ -402,7 +396,7 @@ mod tests {
         obs.bones[0].pose.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
         obs.bones[0].linvel = Vec3::new(0.0, 0.0, -SPEED_SCALE);
         let (left, _) = sides(&anatomy);
-        let view = &anatomy.views(&obs, &[0.0; 4])[left * anatomy.view_size()..];
+        let view = &anatomy.views(&obs)[left * anatomy.view_size()..];
         let n = anatomy.appendage_hinges();
         let gravity = &view[3 * n..3 * n + 3];
         let velocity = &view[3 * n + 3..3 * n + 6];
@@ -423,16 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn each_appendage_sees_the_action_last_sent_to_its_own_hinges() {
+    fn each_appendage_sees_its_filtered_servo_targets() {
         let skeleton = biped();
         let anatomy = Anatomy::new(&skeleton).unwrap();
-        let obs = Env::new(&skeleton, Task::Stand).unwrap().observe();
-        let sent = [0.1, 0.2, 0.3, 0.4];
-        let views = anatomy.views(&obs, &sent);
+        let mut env = Env::new(&skeleton, Task::Stand).unwrap();
+        env.step(&[0.1, 0.2, 0.3, 0.4]);
+        let obs = env.observe();
+        let views = anatomy.views(&obs);
         let n = anatomy.appendage_hinges();
         for (k, a) in anatomy.appendages.iter().enumerate() {
             let at = k * anatomy.view_size() + 2 * n;
-            let want: Vec<f32> = a.hinges.iter().map(|&h| sent[h]).collect();
+            let want: Vec<f32> = a.hinges.iter().map(|&h| obs.servo_targets[h]).collect();
             assert_eq!(views[at..at + n], want);
         }
     }
@@ -447,7 +442,7 @@ mod tests {
             let mut obs = Env::new(&skeleton, task).unwrap().observe();
             obs.bones[0].pose.rotation = Quat::from_rotation_y(yaw) * obs.bones[0].pose.rotation;
             let at = side * anatomy.view_size() + 3 * n + CARAPACE_INPUTS;
-            anatomy.views(&obs, &[0.0; 4])[at..at + WALK_INPUTS].to_vec()
+            anatomy.views(&obs)[at..at + WALK_INPUTS].to_vec()
         };
         let near = |got: Vec<f32>, want: [f32; 3]| {
             assert!(
@@ -488,7 +483,7 @@ mod tests {
             let mut obs = Env::new(&skeleton, task).unwrap().observe();
             obs.tick = 9;
             let end = (side + 1) * anatomy.view_size();
-            let views = anatomy.views(&obs, &[0.0; 4]);
+            let views = anatomy.views(&obs);
             let kinds = anatomy.kinds * STRIDE_INPUTS;
             (views[end - kinds..end].to_vec(), Anatomy::clock(&obs))
         };
@@ -517,7 +512,7 @@ mod tests {
         let mut obs = Env::new(&skeleton, Task::WalkLeft).unwrap().observe();
         let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_3);
         obs.bones[0].pose.rotation = turn * obs.bones[0].pose.rotation;
-        let views = anatomy.views(&obs, &[0.0; 4]);
+        let views = anatomy.views(&obs);
         let stride = |side: usize| {
             &views[(side + 1) * anatomy.view_size() - STRIDE_INPUTS..][..STRIDE_INPUTS]
         };
@@ -553,13 +548,13 @@ mod tests {
             strides.iter().filter(|&&s| s).count(),
             2 * (STRIDE_INPUTS - 1)
         );
-        let action = [0.3, -0.2, 0.1, 0.4];
+
         let mut seen = vec![false; strides.len()];
         for task in Task::ALL {
             let mut obs = uneven(&skeleton);
             obs.task = task;
             let walks = task.walk_sign() != 0.0;
-            for view in anatomy.views(&obs, &action).chunks_exact(strides.len()) {
+            for view in anatomy.views(&obs).chunks_exact(strides.len()) {
                 for (i, (&x, &stride)) in view.iter().zip(&strides).enumerate() {
                     assert!(walks || !stride || x == 0.0, "{task:?}: input {i} is {x}");
                     seen[i] |= walks && stride && x != 0.0;
@@ -570,55 +565,26 @@ mod tests {
     }
 
     #[test]
-    fn the_action_trails_its_targets() {
-        let anatomy = Anatomy::new(&biped()).unwrap();
-        let (first, second) = (&anatomy.appendages[0], &anatomy.appendages[1]);
-        let targets = [1.0, -1.0, 0.0, 0.5];
-        let mut action = vec![0.0; 4];
-        anatomy.follow(&targets, &mut action);
-        assert_eq!(action[first.hinges[0]], CATCH_UP);
-        assert_eq!(action[first.hinges[1]], -CATCH_UP);
-        anatomy.follow(&targets, &mut action);
-        assert_eq!(
-            action[first.hinges[0]],
-            CATCH_UP + CATCH_UP * (1.0 - CATCH_UP)
-        );
-        for _ in 0..200 {
-            anatomy.follow(&targets, &mut action);
-        }
-        assert!((action[first.hinges[0]] - 1.0).abs() < 1e-4);
-        assert_eq!(action[second.hinges[0]], 0.0);
-        assert!((action[second.hinges[1]] - 0.5).abs() < 1e-4);
-    }
-
-    #[test]
-    fn the_driver_moves_the_action_it_is_handed_toward_what_the_readout_makes_of_it() {
+    fn driver_sends_the_readout_without_filtering_it_again() {
         let skeleton = biped();
         let anatomy = Anatomy::new(&skeleton).unwrap();
         let mut actor = Actor::new(&anatomy);
         for (i, w) in actor.weights.iter_mut().enumerate() {
             *w = 0.3 * (i as f32).sin();
         }
-        let obs = Env::new(&skeleton, Task::WalkLeft).unwrap().observe();
-        let after = |handed: &[f32]| {
-            let targets: Vec<f32> = anatomy
-                .views(&obs, handed)
-                .chunks_exact(anatomy.view_size())
-                .flat_map(|view| actor.targets(view))
-                .collect();
-            let mut action = handed.to_vec();
-            anatomy.follow(&targets, &mut action);
-            action
-        };
+        let obs = uneven(&skeleton);
         let mut driver = Driver::new(&skeleton, actor.clone()).unwrap();
-        let mut action = vec![0.0; 4];
+        let mut action = [0.0; 4];
         driver.act(&obs, &mut action);
-        let first = action.clone();
-        assert_eq!(first, after(&[0.0; 4]));
-        assert!(first.iter().any(|a| a.abs() > 0.01), "{first:?}");
-        driver.act(&obs, &mut action);
-        assert_eq!(action, after(&first));
-        assert_ne!(action, first);
+        for (a, view) in anatomy
+            .appendages
+            .iter()
+            .zip(anatomy.views(&obs).chunks_exact(anatomy.view_size()))
+        {
+            for (&h, target) in a.hinges.iter().zip(actor.targets(view)) {
+                assert_eq!(action[h], target);
+            }
+        }
     }
 
     #[test]
@@ -646,13 +612,13 @@ mod tests {
             (2, 2, 1)
         );
         let mut action = vec![0.0; 4];
-        anatomy.follow(&[0.1, 0.2, 0.3, 0.4], &mut action);
+        anatomy.reorder(&[0.1, 0.2, 0.3, 0.4], &mut action);
         let first = &anatomy.appendages[0];
-        assert_eq!(action[first.hinges[0]], 0.1 * CATCH_UP);
-        assert_eq!(action[first.hinges[1]], 0.2 * CATCH_UP);
+        assert_eq!(action[first.hinges[0]], 0.1);
+        assert_eq!(action[first.hinges[1]], 0.2);
         let mut seen = action.clone();
         seen.sort_by(f32::total_cmp);
-        assert_eq!(seen, [0.1, 0.2, 0.3, 0.4].map(|t| t * CATCH_UP));
+        assert_eq!(seen, [0.1, 0.2, 0.3, 0.4]);
     }
 
     #[test]

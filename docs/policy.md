@@ -23,14 +23,6 @@ path.
 - **Simulation is the scarce resource.** The 61-body multibody at 16 substeps costs
   about 6 CPU-seconds per simulated second on a core of its own, so a day on 16
   threads is about 10⁷ ticks of 1/64 s. The design has to find a gait in that many.
-- **Shaking moves this body faster than striding.** A servo covers most of the way to
-  a new target within one tick, and a crab whose targets jump every tick slides along
-  its fore–aft axis: targets drawn afresh each tick around the rest pose, with a
-  standard deviation of a fifth of the way to a hinge's limit, carry it backward at
-  0.062 m s⁻¹ and turn it 158° in 9 s. A stride scripted for all eight legs at the
-  animal's frequency carries it sideways at 0.028 m s⁻¹ over its first three seconds,
-  turning 10° a second. Whatever finds the policy has to be kept from the first and
-  led to the second.
 - **The legs take turns.** A leg that stays on the ground while the body travels is
   dragged. A policy whose legs all swung in phase kept its trailing legs down for 96
   to 98% of a walk, slid them 0.27 to 0.29 m in 8 s, the distance the body covered,
@@ -41,18 +33,16 @@ These measurements, and the others below, are recorded in rl#440 and rl#442.
 
 ## Inputs and outputs
 
-The harness's per-tick `Observation` and its action, one servo target per hinge in
+The harness's per-tick `Observation` and its action, one command per hinge in
 [−1, 1], are the policy's interface (`docs/evals.md`).
 
 One readout, shared by all ten appendages, maps one appendage's view to that
-appendage's six servo targets. A right appendage's view is mirrored through the
+appendage's six commands. A right appendage's view is mirrored through the
 crab's sagittal plane first, so the readout only ever sees a left appendage, and its
 output needs no mirroring back.
 
-The action the harness gets is not the readout's targets but trails them: each tick
-it moves a quarter of the way to them, a lag of 54 ms. The harness hands the policy
-its last action back every tick and zeros it when an episode starts, so the lag
-needs no state in the policy.
+The readout sends its commands directly. The harness filters them once and
+reports the resulting servo targets in the next observation (`docs/evals.md`).
 
 Each appendage's view, 66 numbers:
 
@@ -60,7 +50,7 @@ Each appendage's view, 66 numbers:
 |---|---|---|
 | its hinge angles, in action units (0 rest, ±1 the limits) | 6 | 1 |
 | its hinge rates, from the bones' angular velocities | 6 | per 10 rad s⁻¹ |
-| its action as last sent, the state the lag carries | 6 | 1 |
+| its filtered servo targets, in action units | 6 | 1 |
 | gravity's direction in the carapace frame | 3 | 1 |
 | the carapace's velocity in its own frame | 3 | per 0.1 m s⁻¹ |
 | the carapace's angular velocity in its own frame | 3 | per 10 rad s⁻¹ |
@@ -96,25 +86,18 @@ one that trails another centre and swing through `b`.
   stride above it fits both with 1.00. With nowhere to walk, on `stand` and
   `righting`, the stride is its constant alone and the crab is driven by its posture
   and its feedback.
-- **The lag** keeps the action in the band a stride lives in. A 1.17 Hz stride passes
-  it at 93% of its amplitude; targets that flip every tick pass at 14%. Without it a
-  search run on the two walks and `stand` finds the shaking: a policy scoring
-  0.04 m s⁻¹ on both walks whose leg targets reverse direction on 85% of the ticks
-  they move, the joints at 733° s⁻¹, while the crab spins half way round. With it the
-  same search finds a stride: one per 55 ticks, the clock's period, with the leg
-  joints at 95° s⁻¹, near the scripted stride's 74° s⁻¹.
 - **The walk as a direction.** The walks count sideways travel toward the side that
   faced left at spawn (`docs/evals.md`), and a walking crab turns. The view carries
   that direction as the carapace sees it, so the policy can tell where its travel
   counts once it has turned, and the stride fades as the crab turns away from it.
 - **No memory.** An appendage's view holds its own joints, the carapace's motion, the
-  action the lag holds and the clock, and the readout keeps nothing between ticks.
+  servo targets and the clock, and the readout keeps nothing between ticks.
 - **The claws stay in.** The chelipeds are not used to walk, but `righting` may need
   them.
 
 ## Readout
 
-Each servo target is the tanh of a weighted sum of the appendage's view: six rows of
+Each command is the tanh of a weighted sum of the appendage's view: six rows of
 66 weights, 396 numbers. Nothing in the policy is drawn at random, so each episode
 replays bit for bit as the harness requires.
 
@@ -222,14 +205,15 @@ nix-shell --run 'cargo run --release -p crab-world --bin sally-eval -- sally.glb
 ## A run
 
 Seed 0 at the default budget (`scripts/sally/sally.sh run out`): 42 generations,
-1.25 × 10⁶ ticks. Scored by `sally-eval` beside the baselines of `docs/evals.md`:
+1.25 × 10⁶ ticks. These `sally-eval` scores predate the shared servo filter.
+Use the baselines in `docs/evals.md` only with runs scored under the same harness.
 
-| task | zero | random | trained |
-|---|---|---|---|
-| `stand` | 1 | 0.038 (0 to 0.073) | 1 |
-| `walk_left` | −9 × 10⁻⁷ m s⁻¹ | −0.0002 m s⁻¹ (−0.0082 to 0.0058) | 0.0563 m s⁻¹ |
-| `walk_right` | 9 × 10⁻⁷ m s⁻¹ | 0.0002 m s⁻¹ (−0.0058 to 0.0082) | 0.0679 m s⁻¹ |
-| `righting` | 0 | 0 (0 to 0) | 0.91 |
+| task | trained |
+|---|---|
+| `stand` | 1 |
+| `walk_left` | 0.0563 m s⁻¹ |
+| `walk_right` | 0.0679 m s⁻¹ |
+| `righting` | 0.91 |
 
 The kept actor stands, walks toward the commanded side at 58% and 70% of the
 animal's pace, and turns itself off its back in 0.9 s. After generation 28 the kept

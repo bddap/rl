@@ -26,12 +26,22 @@ exists, not how fast a *Grapsus* does it.
 The crab is the rig `scripts/sally/sally.sh rig` builds from the purchased mesh: 61
 rigid bodies on 60 limited hinges. The mesh may not be redistributed, so the script
 reads it from `$SALLY_BLEND` or the project's private asset store. The harness gives every hinge a servo; a policy
-sets servo targets and nothing else.
+commands the servos and nothing else.
 
 - **Action.** One number per hinge, clamped to [−1, 1]: 0 targets the rest angle, +1
   and −1 the joint's upper and lower limits, linearly between. The zero action targets
   the purchased mesh's own posture, which the servos hold against gravity to within
   their error at the torque cap.
+- **Bandwidth.** Starting at zero, each servo target moves a quarter of the
+  remaining distance to its clamped command per tick, in action units, before
+  conversion to radians. This first-order lag (54 ms at 64 Hz) applies to every
+  policy. It limits command bandwidth without imposing a speed limit on a joint
+  moved by contact. The fraction is a harness choice. We have no measured crab
+  joint bandwidth. At this setting the filter passes 93% of the amplitude of a
+  1.17 Hz stride, 35% at 8 Hz and 14% for commands alternating every tick.
+  That preserves most of the stride while attenuating the 8 Hz chatter seen in
+  search (#443). On the rig, commanding all hinges to +0.5 or −0.5 from spawn
+  moved each leg hinge at most 22% of the way to its requested angle in one tick.
 - **Servo.** Torque `k·(target − angle) − c·rate`, capped at τ_max, solved implicitly
   by rapier's force-based joint motor. τ_max is the crab's weight, from its bodies'
   hulls and density, at a lever of its carapace's width, the same for every joint;
@@ -40,8 +50,8 @@ sets servo targets and nothing else.
   stiffness scales with each link's own inertia (rapier's default acceleration-based
   motor) cannot carry the body on gram-scale distal segments.
 - **Observation.** Each tick the policy sees every bone's world pose and velocity,
-  every hinge angle, the tick, the task, and the horizontal direction the crab's left
-  side faced at spawn.
+  every hinge angle and filtered target, the tick, the task, and the horizontal
+  direction the crab's left side faced at spawn.
 - **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per second with 16 physics
   substeps each: at one substep the gram-scale links pass through their joint limits.
   Contacts carry friction in every solver pass, so a servo-loaded foot cannot slide
@@ -93,27 +103,29 @@ nix-shell --run 'cargo run --release -p crab-world --bin sally-eval -- sally.glb
 nix-shell --run 'cargo run --release -p crab-world --bin sally-eval -- sally.glb --policy random'
 ```
 
-The zero policy holds the rest pose. The random policy draws every servo target
+The zero policy holds the rest pose. The random policy draws every command
 uniform in [−1, 1], independently each tick, from a seeded ChaCha8 stream; it runs
 one episode per seed, 0 to 7 by default.
 
 ## Baselines
+
+Fitness figures from before the shared servo filter (#443) are not comparable
+with scores from this harness. Re-score policies together for comparisons.
 
 Scored on the rig from the purchased mesh. Random is the mean over seeds 0 to 7, with
 the range across seeds.
 
 | task | zero | random |
 |---|---|---|
-| `stand` | 1.0 | 0.038 (0 to 0.073) |
-| `walk_left` | −9 × 10⁻⁷ m s⁻¹ | −0.0002 m s⁻¹ (−0.0082 to 0.0058) |
-| `walk_right` | 9 × 10⁻⁷ m s⁻¹ | 0.0002 m s⁻¹ (−0.0058 to 0.0082) |
+| `stand` | 1.0 | 0.855 (0 to 1) |
+| `walk_left` | 1.08 × 10⁻⁶ m s⁻¹ | 0.00024 m s⁻¹ (−0.01053 to 0.00795) |
+| `walk_right` | −1.08 × 10⁻⁶ m s⁻¹ | −0.00024 m s⁻¹ (−0.00795 to 0.01053) |
 | `righting` | 0 | 0 (0 to 0) |
 
-Holding the bought posture stands, so `stand` alone cannot tell a policy from the
-zero baseline; walking and righting can. Neither baseline walks: zero drifts at 0.001% of the animal's
-pace and random at 0.2% on average, 8% on its best seed, and each pair is equal and
-opposite because neither policy reads the task. Neither rights itself in 10 s. The zero crab stands
-with its carapace origin at 25 mm, against the animal's 44 mm walking height.
+Holding the bought posture stands, with the carapace origin at 25 mm against the
+animal's 44 mm walking height. Even random can stand for the full scoring window.
+Neither baseline walks on command. Each pair of walk scores is equal and opposite
+because neither policy reads the task. Neither rights itself in 10 s.
 
 ## References
 

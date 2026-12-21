@@ -9,7 +9,7 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 use serde::Serialize;
 
 use crate::physics::{PHYSICS_DT, PHYSICS_GRAVITY, PHYSICS_HZ};
-use crate::sally::{Hinge, Skeleton};
+use crate::sally::Skeleton;
 
 /// Lowest point of the crab at spawn, above the ground.
 const DROP_M: f32 = 0.01;
@@ -19,6 +19,7 @@ const BELLY_CLEARANCE_M: f32 = 0.002;
 const UPRIGHT_TILT_MAX: f32 = std::f32::consts::FRAC_PI_4;
 /// Servo error at which a joint reaches its torque cap, radians.
 const SERVO_SATURATION_RAD: f32 = 0.1;
+const SERVO_CATCH_UP: f32 = 0.25;
 /// Servo damping over stiffness, seconds.
 const SERVO_DAMPING_S: f32 = 0.01;
 const STAND_SCORED_S: f32 = 6.0;
@@ -89,6 +90,8 @@ pub struct Observation {
     pub tick: usize,
     pub bones: Vec<BoneState>,
     pub hinges: Vec<f32>,
+    /// Filtered targets in action units, in hinge order, initially at rest.
+    pub servo_targets: Vec<f32>,
     /// World-space horizontal unit vector the crab's left side faced at spawn; the
     /// walks count sideways travel toward it or away.
     pub spawn_left: Vec3,
@@ -96,8 +99,8 @@ pub struct Observation {
 
 /// `action[i]` drives the servo of hinge `i`, in [`Observation::hinges`] order: 0
 /// holds the rest angle, +1 and −1 its upper and lower limits, linearly between.
-/// The harness clamps to [−1, 1]. `action` arrives as the policy left it a tick
-/// before, zero on an episode's first tick.
+/// The harness clamps to [−1, 1] before filtering. `action` arrives as the policy
+/// left it a tick before, zero on an episode's first tick.
 pub trait Policy {
     fn act(&mut self, obs: &Observation, action: &mut [f32]);
 }
@@ -110,7 +113,7 @@ impl Policy for ZeroPolicy {
     }
 }
 
-/// Each servo target drawn uniform in [−1, 1], independently every tick.
+/// Each command drawn uniform in [−1, 1], independently every tick.
 pub struct RandomPolicy(ChaCha8Rng);
 
 impl RandomPolicy {
@@ -202,6 +205,7 @@ pub struct Env<'a> {
     app: App,
     entities: Vec<Entity>,
     hinge_bones: Vec<usize>,
+    servo_targets: Vec<f32>,
     hinge_joints: Vec<MultibodyJointHandle>,
     model_left: Vec3,
     spawn_left: Vec3,
@@ -249,6 +253,7 @@ impl<'a> Env<'a> {
             task,
             app,
             entities,
+            servo_targets: vec![0.0; hinge_bones.len()],
             hinge_bones,
             hinge_joints,
             model_left,
@@ -313,6 +318,7 @@ impl<'a> Env<'a> {
                 .into_iter()
                 .flatten()
                 .collect(),
+            servo_targets: self.servo_targets.clone(),
             spawn_left: self.spawn_left,
         }
     }
@@ -340,19 +346,26 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// Sets every servo target from `action`, advances one tick and scores it.
+    /// Moves every servo target toward `action`, advances one tick and scores it.
     pub fn step(&mut self, action: &[f32]) {
         assert_eq!(action.len(), self.hinge_bones.len(), "one action per hinge");
         assert!(!self.done(), "step after the episode ended");
         let (stiffness, damping) = (self.stiffness, self.damping);
-        let hinges: Vec<Hinge> = self
+        let targets: Vec<_> = self
             .hinge_bones
             .iter()
-            .map(|&i| self.skeleton.bones[i].hinge.expect("hinge bone"))
+            .zip(&mut self.servo_targets)
+            .zip(action)
+            .map(|((&i, target), command)| {
+                *target += SERVO_CATCH_UP * (command.clamp(-1.0, 1.0) - *target);
+                self.skeleton.bones[i]
+                    .hinge
+                    .expect("hinge bone")
+                    .target(*target)
+            })
             .collect();
         self.for_each_servo(|data, i| {
-            let target = hinges[i].target(action[i].clamp(-1.0, 1.0));
-            data.set_motor_position(JointAxis::AngX, target, stiffness, damping);
+            data.set_motor_position(JointAxis::AngX, targets[i], stiffness, damping);
         });
         let before = self.poses()[0].translation;
         self.app.update();
@@ -672,6 +685,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn servo_targets_follow_clamped_commands_once_per_tick() {
+        let skeleton = rig();
+        let mut env = Env::new(&skeleton, Task::Stand).unwrap();
+        assert_eq!(env.observe().servo_targets, [0.0; 4]);
+        env.step(&[5.0, -5.0, 0.5, 0.0]);
+        assert_eq!(env.observe().servo_targets, [0.25, -0.25, 0.125, 0.0]);
+        env.for_each_servo(|joint, i| {
+            let angle = joint
+                .motor(JointAxis::AngX)
+                .unwrap()
+                .target_pos
+                .to_degrees();
+            assert!((angle - [15.0, -7.5, 7.5, 0.0][i]).abs() < 1e-5);
+        });
+        env.step(&[1.0, 1.0, 0.0, -1.0]);
+        assert_eq!(
+            env.observe().servo_targets,
+            [0.4375, 0.0625, 0.09375, -0.25]
+        );
     }
 
     #[test]
