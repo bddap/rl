@@ -46,6 +46,8 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+# Each test binary links its own copy of these line tables: 680 MB against 137 MB without.
+debug = false
 
 [profile.release]
 strip = true
