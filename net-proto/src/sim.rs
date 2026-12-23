@@ -434,6 +434,21 @@ impl Player {
         )
     }
 
+    fn move_on_tile(&mut self) {
+        let edge =
+            meters_to_grid_f64(crab_world::terrain::TerrainGrid::gcr().half_span_min() as f64);
+        for (pos, vel) in [
+            (&mut self.pos.x, &mut self.vel.x),
+            (&mut self.pos.z, &mut self.vel.z),
+        ] {
+            *pos += *vel;
+            if pos.abs() >= edge {
+                *pos = (*pos).clamp(-edge, edge);
+                *vel = 0;
+            }
+        }
+    }
+
     fn liftoff(&mut self) {
         self.vel.y = JUMP_SPEED;
         self.alt = self.alt.max(1);
@@ -718,8 +733,7 @@ impl Sim {
             // altitude is terrain-relative, so integrate in absolute height and
             // re-express over the terrain under the new spot.
             let ground_before = ground_at(p.pos);
-            p.pos.x += p.vel.x;
-            p.pos.z += p.vel.z;
+            p.move_on_tile();
             // One carve-out from "no air control" (rl#367): holding JUMP shapes the
             // arc's height and hang — never steering. Released, and every airborne
             // state without JUMP (the whole plane-exit handoff, rl#355), falls under
@@ -758,8 +772,6 @@ impl Sim {
             p.vel.x = p.vel.x * SLIDE_KEEP_NUM / SLIDE_KEEP_DEN;
             p.vel.z = p.vel.z * SLIDE_KEEP_NUM / SLIDE_KEEP_DEN;
             p.vel.y = 0;
-            p.pos.x += p.vel.x;
-            p.pos.z += p.vel.z;
         } else {
             p.sliding = false;
             // Walking: direct-drive axes, sprint scales the pace. The step is recorded
@@ -779,9 +791,8 @@ impl Sim {
             p.vel.x = vx * speed / denom;
             p.vel.z = vz * speed / denom;
             p.vel.y = 0;
-            p.pos.x += p.vel.x;
-            p.pos.z += p.vel.z;
         }
+        p.move_on_tile();
         // A grounded step absorbs terrain drops up to [`STEP_DOWN_MAX`]; past that the
         // ground fell away — go airborne from the old height instead of snapping down
         // the face, the same regime the jump lands through.
@@ -993,6 +1004,73 @@ mod tests {
             },
         )]);
         sim.step(&neutral_for(sim), &pilots);
+    }
+
+    #[test]
+    fn sprint_stays_on_the_tile() {
+        let mut sim = Sim::new(268, &players(1));
+        let inputs = BTreeMap::from([(PlayerId(0), Input::new(0.0, 1.0, 0.0, buttons::SPRINT))]);
+        for _ in 0..2571 {
+            step_on_foot(&mut sim, &inputs);
+        }
+        let p = sim.player(PlayerId(0)).unwrap();
+        assert_eq!(p.pos.z, 15_345 * UNIT);
+        assert_eq!(p.alt, 0);
+        assert_eq!(p.vel.z, 0);
+        step_on_foot(&mut sim, &inputs);
+        let next = sim.player(PlayerId(0)).unwrap();
+        assert_eq!(next.pos.z, p.pos.z);
+        assert_ne!(next.pos.x, p.pos.x);
+        assert_eq!(next.pos.x - p.pos.x, p.vel.x);
+    }
+
+    #[test]
+    fn craft_exit_lands_inside_each_edge_and_can_walk_back() {
+        let mut sim = Sim::new(1, &players(1));
+        let id = PlayerId(0);
+        for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let edge =
+                meters_to_grid_f64(crab_world::terrain::TerrainGrid::gcr().half_span_min() as f64);
+            let start = edge - if x == 0 { 4 } else { 3 } * UNIT;
+            let pilot = PilotPose {
+                pos: Pos {
+                    x: x * start,
+                    z: z * start,
+                },
+                yaw: 0,
+                alt: 10 * UNIT,
+                vel: Vel {
+                    x: x * 2 * UNIT,
+                    y: 0,
+                    z: z * 2 * UNIT,
+                },
+            };
+            let idle = neutral_for(&sim);
+            sim.step(&idle, &BTreeMap::from([(id, pilot)]));
+            for _ in 0..2 {
+                step_on_foot(&mut sim, &idle);
+            }
+            let p = sim.player(id).unwrap();
+            assert!(p.alt > 0);
+            assert_eq!(
+                p.pos,
+                Pos {
+                    x: x * edge,
+                    z: z * edge
+                }
+            );
+            assert_eq!((p.vel.x, p.vel.z), (0, 0));
+            for _ in 0..60 {
+                step_on_foot(&mut sim, &idle);
+            }
+            let landed = sim.player(id).unwrap();
+            assert_eq!(landed.alt, 0);
+            assert_eq!(landed.pos, p.pos);
+            let back = Input::from_axes(-x as f32, -z as f32);
+            step_on_foot(&mut sim, &BTreeMap::from([(id, back)]));
+            let pos = sim.player(id).unwrap().pos;
+            assert!(pos.x.abs().max(pos.z.abs()) < edge);
+        }
     }
 
     #[test]

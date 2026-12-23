@@ -129,7 +129,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 |---|---|---|
 | Offline terrain bake | `scripts/terrain-bake`, committed artifact parse and datum test | Keep seeded offline generation so a level ships without a model server. |
 | Heightfield and mesh | `TerrainGrid::gcr`, triangle sampler and banded mesh tests | Keep one grid for drawing, walking and contact so a visible landing site has physical meaning. |
-| Boundary | `height_f64`, `advance_player`, seed 268 with one forward sprinter and no pilot reached 15345.00474 m on a horizontal axis at tick 2571, grounded past the 15345 m half-span | Rework in **Tile edge** to keep runners on the same finite surface as craft. |
+| Boundary | `Player::move_on_tile`, seed 268 sprint and a craft exit at each edge | Keep walkers on the finite terrain. Stop outward motion at the rim while preserving motion along it. |
 | Small-body contact | `TerrainGrid::flat`, resting carapace test on fine cells, #445 | Rework in **Verify contacts** if probes fail because fine-cell success cannot certify the 30 m bake or 256 m fixtures. |
 | Local render origin | `sync_ground_anchor`, anchor and uniform eye-path tests | Keep origin rebasing so distant spawns retain small movements. |
 | Ground shading | `ground.wesl` and `ground_detail.wesl`, Solo and no-UV test | Keep biome tint, grain and relief as speed and slope cues. |
