@@ -78,7 +78,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Threat and contact | #449, Tree finds Sally in the harness and no actor in `install_craft_physics` | Rework in **Bring Sally into play** because the current run has no pursuing body to interrupt it. |
 | Rescue intervention | #38, Goal and Tree (`Action` has Extract and no help verb) | Rework in **Rescue action** so a pilot and a runner can each change the other's fate. |
 
-## Controls, discovery and information
+## Controls and information
 
 | Feature | Entry and evidence | Decision and reason |
 |---|---|---|
@@ -87,8 +87,8 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Context dispatch | `GcrControls`, `gather_input`, rebind tests | Keep named directions and device inputs with their prompts so changing a cockpit binding cannot change the other craft. |
 | Ship lift and roll | `ship_keys_match_pad_axes_and_prompts` checks Shift/C for up/down and Q/E for left/right roll | Keep keyboard and pad on the same axes so either device gives full flight control. |
 | Held command entry | #330, `GCR_CHORDS`, Solo, `code_buffers_while_held` | Cut in **Cut chord codes** because typing suppresses WASD and d-pad motion (sticks stay live) and execution waits for release. |
-| Discovery tree | #358 and #380, `chord_map::MapTree`, discovered-only and nested-circle tests | Cut in **Remove discovery** because finding an emergency action by guessing paths delays the first save. |
-| Saved and shared codes | #398, Solo and Pair with stale files, `snapshot_ends_at_last_input_watermark` | Retired in **Remove code state** because the map only needs commands entered locally during play. |
+| Discovery tree | #358 and #380, Solo, Pair, `legend_lists_each_available_binding_and_command_in_order` | Retired in **Remove discovery** because players need to see how to act before their first attempt. |
+| Saved and shared codes | #398, Solo and Pair with stale files, `snapshot_ends_at_last_input_watermark` | Retired in **Remove code state** because the legend needs no play history. |
 | Tap notes and resolution | #359, #380, command entry during walking and flight | Cut (retired) because the notes compete with movement cues. |
 | Free play | #369, `ChordCapture`, `long_codes_are_captured_whole` | Cut in **Remove free play** because unbounded phrases tie up the direction keys with no round action. |
 | World audio during commands | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels so command entry preserves speed and gait cues. |

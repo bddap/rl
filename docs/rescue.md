@@ -11,7 +11,7 @@ the game. The encounter, signals, shelter and clock are proposals.
 ## What happened on the hill
 
 At `c696791`, build with `cargo build --release -p game` in the project shell
-after `bash scripts/fetch-ambience.sh`. Use fresh control discovery files.
+after `bash scripts/fetch-ambience.sh`.
 Record from just before movement. Times below are recording seconds.
 These are scripted first-person trials on random hills with software rendering.
 The second pair logged late input on 22 of 30 ticks in one window. Use the

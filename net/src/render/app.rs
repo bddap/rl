@@ -60,14 +60,9 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
     // (Menu ↔ vehicles).
     app.add_plugins(crab_world::controls::ControlsOverlayPlugin::<GcrControls>::default());
     crab_world::chord::install_chords::<GcrControls>(&mut app);
-    super::chord_map::install(&mut app);
     // In-game screenshot (rl#405): L3+R3 chord / F12, PNG + OTLP line.
     #[cfg(not(target_family = "wasm"))]
     super::live_screenshot::install(&mut app);
-    // Outside Playing every chord dispatcher is gated off, so a capture there could
-    // only pop the full-screen combo map and promise commands whose release does
-    // nothing — keep the capture Idle instead (right after it would have opened, so
-    // no Update reader ever sees a menu-phase capture).
     app.add_systems(
         PreUpdate,
         (

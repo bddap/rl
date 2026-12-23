@@ -162,6 +162,28 @@ impl ControlScheme for GcrControls {
         GCR_CHORDS
     }
 
+    fn chord_modifier() -> Action {
+        Action::Command
+    }
+    fn direction(dir: ChordDir) -> Action {
+        match dir {
+            ChordDir::Up => Action::MoveForward,
+            ChordDir::Down => Action::MoveBack,
+            ChordDir::Left => Action::StrafeLeft,
+            ChordDir::Right => Action::StrafeRight,
+        }
+    }
+
+    fn command_available(action: Action, ctx: GcrContext) -> bool {
+        use GcrContext::*;
+        match ctx {
+            Menu => false,
+            OnFoot => action != Action::ExitVehicle,
+            Plane => action != Action::BoardPlane,
+            Ship => action != Action::BoardShip,
+        }
+    }
+
     fn contexts() -> &'static [GcrContext] {
         &[
             GcrContext::OnFoot,
@@ -462,7 +484,7 @@ pub const BINDINGS: [Binding<GcrControls>; 33] = [
     Binding {
         contexts: &[GcrContext::OnFoot, GcrContext::Plane, GcrContext::Ship],
         action: Action::Command,
-        label: "Command",
+        label: "and tap in order, then release",
         keyboard: KbBinding::hold(&[], &[MouseInput::Right]),
         pad: PadBinding::hold(&[PadButton::West]),
     },
@@ -563,17 +585,6 @@ mod bevy_glue {
                 PadButton::LeftStick => Some(pad.left_stick()),
                 PadButton::RightStick => Some(pad.right_stick()),
                 _ => None,
-            }
-        }
-        fn chord_modifier() -> Action {
-            Action::Command
-        }
-        fn direction(dir: ChordDir) -> Action {
-            match dir {
-                ChordDir::Up => Action::MoveForward,
-                ChordDir::Down => Action::MoveBack,
-                ChordDir::Left => Action::StrafeLeft,
-                ChordDir::Right => Action::StrafeRight,
             }
         }
         fn mouse_button(mouse: MouseInput) -> Option<MouseButton> {
@@ -763,39 +774,57 @@ mod tests {
     }
 
     #[test]
-    fn legend_glyphs_come_from_the_bindings() {
+    fn legend_lists_each_available_binding_and_command_in_order() {
+        use GcrContext::*;
         for ctx in ALL_CONTEXTS {
             for device in [Device::KeyboardMouse, Device::Gamepad] {
                 let lines = legend::<GcrControls>(ctx, device);
-                let rows = GcrControls::bindings();
-                for line in &lines {
-                    let row = rows
-                        .iter()
-                        .find(|r| r.contexts.contains(&ctx) && r.label == line.label)
-                        .unwrap_or_else(|| panic!("legend line {:?} matches no row", line.label));
-                    let b = binding::<GcrControls>(row.action).unwrap();
-                    assert_eq!(line.glyphs, b.glyphs(device));
-                    assert!(!line.glyphs.is_empty(), "{:?} shows no glyph", row.action);
+                let mut lines = lines.iter();
+                for row in BINDINGS.iter().filter(|row| row.action != Action::Command) {
+                    let glyphs = row.glyphs(device);
+                    if row.contexts.contains(&ctx) && !glyphs.is_empty() {
+                        let line = lines.next().unwrap();
+                        assert_eq!(line.label, row.label);
+                        assert_eq!(line.hold, row.is_hold(device));
+                        assert!(!line.command);
+                        assert_eq!(line.glyphs, glyphs);
+                    }
                 }
-            }
-        }
-    }
-
-    /// rl#358: chord codes have NO textual lookup —
-    /// the legend never lists a chord entry; codes appear only on the combo map,
-    /// discovered by play.
-    #[test]
-    fn legend_shows_no_chord_rows() {
-        for ctx in ALL_CONTEXTS {
-            for device in [Device::KeyboardMouse, Device::Gamepad] {
-                let lines = legend::<GcrControls>(ctx, device);
-                for e in GCR_CHORDS.entries() {
-                    assert!(
-                        !lines.iter().any(|l| l.label == e.label),
-                        "{ctx:?}/{device:?} legend leaks chord code {:?}",
-                        e.label
+                if ctx != Menu {
+                    let header = lines.next().unwrap();
+                    assert!(header.command && header.hold);
+                    assert_eq!(
+                        header.glyphs,
+                        binding::<GcrControls>(Action::Command)
+                            .unwrap()
+                            .glyphs(device)
                     );
+                    assert!(!header.glyphs.is_empty());
                 }
+                for entry in GCR_CHORDS.entries() {
+                    let available = match entry.action {
+                        Action::BoardPlane => matches!(ctx, OnFoot | Ship),
+                        Action::BoardShip => matches!(ctx, OnFoot | Plane),
+                        Action::ExitVehicle => matches!(ctx, Plane | Ship),
+                        _ => ctx != Menu,
+                    };
+                    if available {
+                        let line = lines.next().unwrap();
+                        assert_eq!(line.label, entry.label);
+                        assert!(line.command && !line.hold);
+                        let expected: Vec<_> = entry
+                            .code
+                            .iter()
+                            .map(|&dir| {
+                                binding::<GcrControls>(GcrControls::direction(dir))
+                                    .unwrap()
+                                    .glyphs(device)[0]
+                            })
+                            .collect();
+                        assert_eq!(line.glyphs, expected);
+                    }
+                }
+                assert_eq!(lines.next(), None);
             }
         }
     }

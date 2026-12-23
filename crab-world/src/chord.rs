@@ -12,7 +12,7 @@
 use std::fmt::Debug;
 
 /// One step of a chord code: a d-pad direction on pad, WASD on keyboard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChordDir {
     Up,
     Down,
@@ -36,8 +36,6 @@ pub const QUIT_CODE: &[ChordDir] = &[
 pub struct ChordEntry<A: 'static> {
     pub code: &'static [ChordDir],
     pub action: A,
-    /// The player-facing name — the combo map (rl#358) renders it for discovered
-    /// codes, so it lives with the code in the one table.
     pub label: &'static str,
 }
 
@@ -55,27 +53,13 @@ impl<A: Copy + PartialEq + Debug> ChordRegistry<A> {
 
     /// The command a completed code executes; `None` (an unregistered code) is a no-op.
     pub fn lookup(&self, code: &[ChordDir]) -> Option<A> {
-        self.entry(code).map(|e| e.action)
+        self.0.iter().find(|e| e.code == code).map(|e| e.action)
     }
 
-    /// The full entry for a code — THE one code matcher; readers needing the label
-    /// (the combo map, rl#358) go through this rather than re-scanning entries.
-    pub fn entry(&self, code: &[ChordDir]) -> Option<&'static ChordEntry<A>> {
-        self.0.iter().find(|e| e.code == code)
-    }
-
-    /// Every entry, in table order — the stage-4 legend renders from this.
     pub fn entries(&self) -> &'static [ChordEntry<A>] {
         self.0
     }
 
-    /// Panics on a duplicate code or a blank/duplicate label (the combo map would
-    /// render indistinguishable rooms). Call from the surface's scheme test. Code
-    /// length is deliberately unbounded — deep codes are gameplay (rl#380). Prefix
-    /// pairs (`L` ⊂ `LR`) are legal — release does an exact lookup — but a prefix
-    /// code executes on an early release mid-entry, so registries must keep prefix
-    /// codes benign; the destructive cases carry their own targeted guards (no code
-    /// behind ExitVehicle's `vv`, Quit's ≥2-tap margin).
     pub fn assert_well_formed(&self) {
         for (i, e) in self.0.iter().enumerate() {
             assert!(!e.label.is_empty(), "{:?} has an empty label", e.action);
@@ -146,12 +130,6 @@ impl ChordCapture {
     pub fn reset(&mut self) {
         self.0 = None;
     }
-
-    /// The code typed so far in the live capture — the combo map zooms to it.
-    /// `None` while idle.
-    pub fn entered(&self) -> Option<&[ChordDir]> {
-        self.0.as_deref()
-    }
 }
 
 #[cfg(feature = "render")]
@@ -181,7 +159,7 @@ mod glue {
     #[derive(Resource)]
     pub struct Chords<S: ControlScheme> {
         capture: ChordCapture,
-        executed: Option<&'static ChordEntry<S::Action>>,
+        executed: Option<S::Action>,
         code_entry: bool,
     }
 
@@ -198,30 +176,12 @@ mod glue {
     impl<S: ControlScheme> Chords<S> {
         /// Did a chord execute `action` this frame?
         pub fn executed(&self, action: S::Action) -> bool {
-            self.executed.is_some_and(|entry| entry.action == action)
+            self.executed == Some(action)
         }
 
-        /// See [`ChordCapture::capturing`].
-        pub fn capturing(&self) -> bool {
-            self.capture.capturing()
-        }
-
-        /// Whether code entry touched THIS frame: the live capture OR its release
-        /// frame. Dispatchers sharing the code-entry inputs (WASD/d-pad movement,
-        /// joint picks) suppress on THIS, not [`Chords::capturing`] — release-frame
-        /// taps join the code (see [`ChordCapture::step`]) while `capturing` is
-        /// already false, so a capturing-gated reader double-fires that last tap.
+        /// Release-frame taps still belong to the code, so suppress movement through release.
         pub fn typing(&self) -> bool {
             self.code_entry
-        }
-
-        /// See [`ChordCapture::entered`].
-        pub fn entered(&self) -> Option<&[ChordDir]> {
-            self.capture.entered()
-        }
-
-        pub fn executed_code(&self) -> Option<&'static [ChordDir]> {
-            self.executed.map(|entry| entry.code)
         }
     }
 
@@ -263,7 +223,7 @@ mod glue {
         let was_live = chords.capture.capturing();
         let code = chords.capture.step(modifier, taps);
         chords.code_entry = was_live || chords.capture.capturing();
-        chords.executed = code.as_deref().and_then(|c| S::chords().entry(c));
+        chords.executed = code.as_deref().and_then(|c| S::chords().lookup(c));
     }
 
     /// See [`ChordCapture::reset`] — schedule on the surface's round-entry transition

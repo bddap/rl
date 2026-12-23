@@ -78,7 +78,6 @@ const MAX_YAW_PER_TICK_RADIANS: f32 =
 mod ambience;
 mod app;
 mod audio;
-mod chord_map;
 mod driver;
 mod input;
 #[cfg(not(target_family = "wasm"))]

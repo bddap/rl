@@ -375,6 +375,10 @@ mod tests {
         );
         assert_eq!(glyphs(OnFoot, Pad, "Forward"), [Glyph::Label("D-right")]);
         assert_eq!(
+            glyphs(Ship, Pad, "Enter plane"),
+            [Glyph::Label("D-right"), Glyph::Label("D-left")]
+        );
+        assert_eq!(
             glyphs(OnFoot, KeyboardMouse, "Extract"),
             [Glyph::Label("MMB")]
         );

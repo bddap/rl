@@ -30,6 +30,10 @@ pub trait ControlScheme: 'static + Send + Sync {
     /// an empty registry — explicitly, so the absence is a decision, not a default.
     fn chords() -> crate::chord::ChordRegistry<Self::Action>;
 
+    fn chord_modifier() -> Self::Action;
+    fn direction(dir: crate::chord::ChordDir) -> Self::Action;
+    fn command_available(action: Self::Action, ctx: Self::Context) -> bool;
+
     fn contexts() -> &'static [Self::Context];
 
     fn context_label(ctx: Self::Context) -> &'static str;
@@ -123,11 +127,9 @@ pub struct LegendLine {
     pub label: &'static str,
     pub hold: bool,
     pub glyphs: Vec<Glyph>,
+    pub command: bool,
 }
 
-// No chord-command rows here: since rl#358, chord codes have no textual lookup surface
-// anywhere — codes are DISCOVERED by playing, and the combo map is the one place they
-// appear.
 pub fn legend<S: ControlScheme + ?Sized>(ctx: S::Context, device: Device) -> Vec<LegendLine> {
     legend_for(S::bindings(), ctx, device)
 }
@@ -137,7 +139,7 @@ pub fn legend_for<S: ControlScheme + ?Sized>(
     ctx: S::Context,
     device: Device,
 ) -> Vec<LegendLine> {
-    bindings
+    let mut lines: Vec<_> = bindings
         .iter()
         .filter(|b| b.contexts.contains(&ctx))
         .filter_map(|b| {
@@ -148,10 +150,40 @@ pub fn legend_for<S: ControlScheme + ?Sized>(
             Some(LegendLine {
                 label: b.label,
                 hold: b.is_hold(device),
+                command: b.action == S::chord_modifier(),
                 glyphs,
             })
         })
-        .collect()
+        .collect();
+    let Some(modifier) = lines.iter().position(|line| line.command) else {
+        return lines;
+    };
+    let header = lines.remove(modifier);
+    lines.push(header);
+    for entry in S::chords().entries() {
+        if !S::command_available(entry.action, ctx) {
+            continue;
+        }
+        let glyphs = entry
+            .code
+            .iter()
+            .flat_map(|&dir| {
+                let action = S::direction(dir);
+                bindings
+                    .iter()
+                    .find(|b| b.action == action)
+                    .unwrap()
+                    .glyphs(device)
+            })
+            .collect();
+        lines.push(LegendLine {
+            label: entry.label,
+            command: true,
+            hold: false,
+            glyphs,
+        });
+    }
+    lines
 }
 
 pub fn reveal_glyph<S: ControlScheme + ?Sized>(device: Device) -> Option<Glyph> {
@@ -252,8 +284,6 @@ mod overlay {
         fn gamepad_button(pad: Self::Pad) -> Option<GamepadButton>;
         fn mouse_button(mouse: Self::Mouse) -> Option<MouseButton>;
         fn stick(button: Self::Pad, pad: &Gamepad) -> Option<Vec2>;
-        fn chord_modifier() -> Self::Action;
-        fn direction(dir: crate::chord::ChordDir) -> Self::Action;
     }
 
     impl<S: ControlInput> Binding<S> {
@@ -433,48 +463,58 @@ mod overlay {
     ) {
         parent
             .spawn((
-                // A percentage height on a content-sized parent would never trigger wrapping.
                 Node {
                     display: if visible {
                         Display::Flex
                     } else {
                         Display::None
                     },
-                    flex_direction: FlexDirection::Column,
-                    flex_wrap: FlexWrap::Wrap,
-                    max_height: Val::Vh(70.0),
-                    row_gap: Val::Px(6.0),
-                    column_gap: Val::Px(32.0),
+                    column_gap: Val::Px(24.0),
                     ..default()
                 },
                 LegendColumn::<S> { ctx, device },
             ))
-            .with_children(|col| {
-                for line in legend::<S>(ctx, device) {
-                    col.spawn(Node {
-                        flex_direction: FlexDirection::Row,
-                        align_items: AlignItems::Center,
-                        column_gap: Val::Px(8.0),
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        for glyph in line.glyphs {
-                            spawn_glyph(row, asset_server, glyph);
-                        }
-                        let label = if line.hold {
-                            format!("Hold {}", line.label)
-                        } else {
-                            line.label.to_string()
-                        };
-                        row.spawn((
-                            Text::new(label),
-                            TextFont {
-                                font_size: FontSize::Px(17.0),
-                                ..default()
-                            },
-                            TextColor(Color::srgb(0.95, 0.95, 0.95)),
-                        ));
-                    });
+            .with_children(|panel| {
+                let lines = legend::<S>(ctx, device);
+                for group in lines.chunk_by(|a, b| a.command == b.command) {
+                    panel
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(6.0),
+                            ..default()
+                        })
+                        .with_children(|col| {
+                            for line in group {
+                                col.spawn(Node {
+                                    flex_direction: FlexDirection::Row,
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(8.0),
+                                    ..default()
+                                })
+                                .with_children(|row| {
+                                    for &glyph in &line.glyphs {
+                                        spawn_glyph(row, asset_server, glyph);
+                                    }
+                                    let label = if line.hold {
+                                        format!("Hold {}", line.label)
+                                    } else {
+                                        line.label.to_string()
+                                    };
+                                    row.spawn((
+                                        Text::new(label),
+                                        TextFont {
+                                            font_size: FontSize::Px(17.0),
+                                            ..default()
+                                        },
+                                        TextColor(if line.command && line.hold {
+                                            Color::srgb(1.0, 0.95, 0.6)
+                                        } else {
+                                            Color::srgb(0.95, 0.95, 0.95)
+                                        }),
+                                    ));
+                                });
+                            }
+                        });
                 }
             });
     }
