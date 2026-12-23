@@ -51,11 +51,8 @@ pub(crate) struct Args {
     #[arg(long, default_value_t = 6)]
     anim_every: u32,
 
-    /// Board a vehicle at this frame (repeatable, same foot→plane→ship→foot order as
-    /// `net-screenshot`) and hold full forward drive while piloting — single-process
-    /// flight evidence (rl#379: a clip at the plane's top speed needs no second peer).
-    #[arg(long, value_name = "FRAME", value_parser = clap::value_parser!(u64).range(1..))]
-    pilot_toggle_at: Vec<u64>,
+    #[command(flatten)]
+    pilot: super::shared::PilotActions,
 
     /// Match seed — picks the run's spawn locale on the tile (rl#305), so evidence
     /// shots can target a specific coordinate regime (e.g. the far-corner f32
@@ -101,6 +98,7 @@ pub(crate) struct Args {
 }
 
 pub(crate) fn run(args: Args) -> Result<()> {
+    let actions = args.pilot.schedule()?;
     let me = PlayerId(0);
     let players: Vec<PlayerId> = (0..args.players.max(1)).map(PlayerId).collect();
     let client = net_proto::client::ClientSim::new(args.seed, &players, me);
@@ -114,7 +112,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     if args.debug_overlay {
         app.insert_resource(crab_world::debug_overlay::DebugOverlay { visible: true });
     }
-    if !args.pilot_toggle_at.is_empty()
+    if !actions.is_empty()
         || args.walk_at.is_some()
         || !args.jump_holds.is_empty()
         || !args.sprint_holds.is_empty()
@@ -128,7 +126,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
                 .collect::<Result<Vec<_>>>()
         };
         app.insert_resource(
-            render::PilotScript::new(args.pilot_toggle_at, args.walk_at)
+            render::PilotScript::new(actions, args.walk_at)
                 .with_jump_holds(parse_holds(&args.jump_holds)?)
                 .with_sprint_holds(parse_holds(&args.sprint_holds)?)
                 .with_slide_holds(parse_holds(&args.slide_holds)?)

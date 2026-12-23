@@ -33,6 +33,88 @@ pub(super) struct CameraPitch(pub(super) f32);
 #[derive(Resource, Default)]
 pub(super) struct CameraYaw(pub(super) f32);
 
+#[derive(Resource, Clone)]
+pub struct PilotScript {
+    actions: Vec<(u64, Action)>,
+    walk_at: Option<u64>,
+    jump_holds: Vec<(u64, Option<u64>)>,
+    sprint_holds: Vec<(u64, Option<u64>)>,
+    slide_holds: Vec<(u64, Option<u64>)>,
+    park: bool,
+    frame: u64,
+}
+
+impl PilotScript {
+    pub fn new(actions: Vec<(u64, Action)>, walk_at: Option<u64>) -> Self {
+        Self {
+            actions,
+            walk_at,
+            jump_holds: Vec::new(),
+            sprint_holds: Vec::new(),
+            slide_holds: Vec::new(),
+            park: false,
+            frame: 0,
+        }
+    }
+
+    pub fn with_restart_taps(mut self, taps: Vec<u64>) -> Self {
+        self.actions
+            .extend(taps.into_iter().map(|at| (at, Action::Restart)));
+        self
+    }
+
+    pub fn with_jump_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
+        self.jump_holds = holds;
+        self
+    }
+
+    pub fn with_sprint_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
+        self.sprint_holds = holds;
+        self
+    }
+
+    pub fn with_slide_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
+        self.slide_holds = holds;
+        self
+    }
+
+    pub fn with_park(mut self, park: bool) -> Self {
+        self.park = park;
+        self
+    }
+
+    fn advance(&mut self) {
+        self.frame += 1;
+    }
+
+    fn executed(&self, action: Action) -> bool {
+        self.actions.contains(&(self.frame, action))
+    }
+
+    fn drive(&self, ctx: GcrContext, pending: &mut PendingInput, flight: &mut FlightInput) {
+        if ctx != GcrContext::OnFoot {
+            if !self.park {
+                flight.wasd = Vec2::Y;
+                flight.rt = 0.5;
+            }
+            return;
+        }
+        if self.walk_at.is_some_and(|at| self.frame >= at) {
+            pending.forward = 1.0;
+            pending.yaw_delta = 0.02;
+        }
+        let frame = self.frame;
+        let held = |holds: &[(u64, Option<u64>)]| {
+            holds
+                .iter()
+                .any(|&(from, to)| frame >= from && to.is_none_or(|r| frame < r))
+        };
+        pending.jump |= held(&self.jump_holds);
+        pending.sprint |= held(&self.sprint_holds);
+        pending.slide |= held(&self.slide_holds);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gather_input(
     keys: Res<ButtonInput<KeyCode>>,
@@ -43,6 +125,7 @@ pub(super) fn gather_input(
     vehicle: Res<super::driver::LocalVehicle>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     chords: Res<crab_world::chord::Chords<controls::GcrControls>>,
+    mut pilot: Option<ResMut<PilotScript>>,
     mut pending: ResMut<PendingInput>,
     mut flight: ResMut<FlightInput>,
     mut pitch: ResMut<CameraPitch>,
@@ -58,16 +141,22 @@ pub(super) fn gather_input(
 
     use super::driver::VehicleRequest;
     use crab_world::vehicle::VehicleKind;
-    if chords.executed(Action::BoardPlane) {
+    if let Some(script) = pilot.as_mut() {
+        script.advance();
+    }
+    let executed = |action| {
+        chords.executed(action) || pilot.as_ref().is_some_and(|script| script.executed(action))
+    };
+    if executed(Action::BoardPlane) {
         pending.vehicle = Some(VehicleRequest::Board(VehicleKind::Plane));
     }
-    if chords.executed(Action::BoardShip) {
+    if executed(Action::BoardShip) {
         pending.vehicle = Some(VehicleRequest::Board(VehicleKind::Ship));
     }
-    if chords.executed(Action::ExitVehicle) {
+    if executed(Action::ExitVehicle) {
         pending.vehicle = Some(VehicleRequest::Exit);
     }
-    if chords.executed(Action::Restart) {
+    if executed(Action::Restart) {
         pending.restart = true;
     }
 
@@ -98,6 +187,9 @@ pub(super) fn gather_input(
         &mut pending,
         &mut flight,
     );
+    if let Some(script) = pilot {
+        script.drive(ctx, &mut pending, &mut flight);
+    }
     pending.yaw_delta -= look.x;
     pitch.0 = (pitch.0 + look.y).clamp(-PITCH_LIMIT, PITCH_LIMIT);
     yaw.0 = (yaw.0 - look.x).rem_euclid(std::f32::consts::TAU);

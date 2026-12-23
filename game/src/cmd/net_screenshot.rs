@@ -30,11 +30,9 @@ pub(crate) struct Args {
     cam_pitch: f32,
     #[command(flatten)]
     render: RenderArgs,
-    /// Press the vehicle E-cycle at this frame (repeatable) and hold a forward drive while
-    /// piloting — a scripted pilot, so a two-peer run live-verifies board/fly/cycle/exit over
-    /// the real wire (rl#191).
-    #[arg(long, value_name = "FRAME", value_parser = clap::value_parser!(u64).range(1..))]
-    pilot_toggle_at: Vec<u64>,
+    #[command(flatten)]
+    pilot: super::shared::PilotActions,
+
     /// From this frame on, the scripted pilot walks a gentle arc on foot.
     #[arg(long, value_name = "FRAME", value_parser = clap::value_parser!(u64).range(1..))]
     pilot_walk_at: Option<u64>,
@@ -45,6 +43,7 @@ pub(crate) struct Args {
 }
 
 pub(crate) fn run(args: Args) -> Result<()> {
+    let actions = args.pilot.schedule()?;
     let dial = parse_join_dial(args.join.as_deref())?;
     let result = net_loop::connect_and_form_dialing(
         MATCH_SEED,
@@ -75,11 +74,8 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .with_cam_offset(0.0, args.cam_pitch)
         .with_fov(Some(args.cam_fov));
     let mut app = render::build_net_screenshot_app(client, driver, cfg, args.render.moon());
-    if !args.pilot_toggle_at.is_empty() || args.pilot_walk_at.is_some() {
-        app.insert_resource(render::PilotScript::new(
-            args.pilot_toggle_at,
-            args.pilot_walk_at,
-        ));
+    if !actions.is_empty() || args.pilot_walk_at.is_some() {
+        app.insert_resource(render::PilotScript::new(actions, args.pilot_walk_at));
     }
     args.chord.apply(&mut app)?;
     app.run();

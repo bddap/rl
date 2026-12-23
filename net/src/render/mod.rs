@@ -109,11 +109,11 @@ fn data_dir() -> Option<PathBuf> {
 
 pub use app::{AppPhase, Boot, build_windowed_app};
 pub use audio::ExternalBus;
+pub use input::PilotScript;
 pub use run_game::{GameConfig, Launch, run_game};
 // The game CLI wires script resources onto built apps without its own bevy dep.
 pub use bevy::app::App;
 #[cfg(not(target_family = "wasm"))]
 pub use screenshot::{
-    ChordScript, FrameDtModel, PilotScript, ScreenshotConfig, build_net_screenshot_app,
-    build_screenshot_app,
+    ChordScript, FrameDtModel, ScreenshotConfig, build_net_screenshot_app, build_screenshot_app,
 };

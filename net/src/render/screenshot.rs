@@ -1,7 +1,5 @@
 use super::app::sync_controls_context;
-use super::driver::{
-    FlightInput, PendingInput, ScriptedPackInput, coordinator, drive_client_sim, insert_core,
-};
+use super::driver::{ScriptedPackInput, coordinator, drive_client_sim, insert_core};
 use super::input::gather_input;
 use super::scene::{
     FpCamera, apply_transforms, place_extraction_pillar, reconcile_avatars, spawn_world,
@@ -81,7 +79,6 @@ fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
             (
                 drive_frame_dt,
                 gather_input,
-                drive_pilot_script,
                 drive_client_sim,
                 // Before any pose/transform consumer, as in the windowed app: the
                 // render origin must be current the frame it changes (rl#354).
@@ -148,76 +145,6 @@ fn drive_frame_dt(
     *strategy = bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
         (1.0 / m.hz + jitter_s).max(1e-4),
     ));
-}
-
-/// A scripted local pilot for the offscreen apps: issue a vehicle request at the given
-/// frames and hold a constant forward drive while piloting. This drives the REAL input
-/// seams — the same `PendingInput`/`FlightInput` the keyboard writes, feeding the real
-/// intent-on-the-wire path — so a two-peer `net-screenshot` run is a live
-/// board/fly/switch/exit verification (rl#191 increment 4), not a code-path fork.
-#[derive(Resource, Clone)]
-pub struct PilotScript {
-    toggle_at: Vec<u64>,
-    walk_at: Option<u64>,
-    /// On-foot JUMP hold windows `(from, to)`, `to = None` holding into the shot —
-    /// jump-feel evidence (rl#367): a 1-frame window taps, a long window rides the
-    /// hold-to-float rise (and auto-hops on touchdown).
-    jump_holds: Vec<(u64, Option<u64>)>,
-    /// On-foot SPRINT hold windows, same shape — slide evidence (rl#368) needs
-    /// sprint pace on the entry tick.
-    sprint_holds: Vec<(u64, Option<u64>)>,
-    /// On-foot SLIDE hold windows, same shape (rl#368).
-    slide_holds: Vec<(u64, Option<u64>)>,
-    /// Hold every flight axis at zero while piloting instead of the default full
-    /// forward drive — parked-craft captures (rl#377) need a body at rest.
-    park: bool,
-    /// Tap round-RESTART at these frames — replays a recorded session's spawn path
-    /// (each restart draws the next rl#305 layout off the seed's stream), so a
-    /// sighting anchored to "restart N of seed S" is reachable headlessly (rl#372).
-    restart_taps: Vec<u64>,
-    frame: u64,
-}
-
-impl PilotScript {
-    pub fn new(toggle_at: Vec<u64>, walk_at: Option<u64>) -> Self {
-        Self {
-            toggle_at,
-            walk_at,
-            jump_holds: Vec::new(),
-            sprint_holds: Vec::new(),
-            slide_holds: Vec::new(),
-            park: false,
-            restart_taps: Vec::new(),
-            frame: 0,
-        }
-    }
-
-    /// See [`Self::restart_taps`].
-    pub fn with_restart_taps(mut self, taps: Vec<u64>) -> Self {
-        self.restart_taps = taps;
-        self
-    }
-
-    pub fn with_jump_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
-        self.jump_holds = holds;
-        self
-    }
-
-    pub fn with_sprint_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
-        self.sprint_holds = holds;
-        self
-    }
-
-    pub fn with_slide_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
-        self.slide_holds = holds;
-        self
-    }
-
-    /// See [`Self::park`].
-    pub fn with_park(mut self, park: bool) -> Self {
-        self.park = park;
-        self
-    }
 }
 
 /// Scripted chord entry for evidence shots (rl#330 stage 3): synthesizes the kb chord
@@ -301,56 +228,6 @@ fn drive_chord_script(
         if script.frame == at {
             keys.press(dir_key(dir));
         }
-    }
-}
-
-fn drive_pilot_script(
-    script: Option<ResMut<PilotScript>>,
-    vehicle: Res<super::driver::LocalVehicle>,
-    mut pending: ResMut<PendingInput>,
-    mut flight: ResMut<FlightInput>,
-) {
-    let Some(mut script) = script else {
-        return;
-    };
-    script.frame += 1;
-    if script.restart_taps.contains(&script.frame) {
-        pending.restart = true;
-    }
-    if script.toggle_at.contains(&script.frame) {
-        // The game has no cycle verb anymore (one board code per vehicle, rl#330) —
-        // the script keeps its historical foot→plane→ship→foot order locally so the
-        // `--pilot-toggle-at` CLI contract is unchanged.
-        use super::driver::VehicleRequest;
-        use crab_world::vehicle::VehicleKind;
-        pending.vehicle = Some(match vehicle.kind() {
-            None => VehicleRequest::Board(VehicleKind::Plane),
-            Some(VehicleKind::Plane) => VehicleRequest::Board(VehicleKind::Ship),
-            Some(VehicleKind::Ship) => VehicleRequest::Exit,
-        });
-    }
-    // While piloting, drive forward: plane throttle (wasd.y + rt), ship forward thrust + lift.
-    // Runs after `gather_input` (which zeroes FlightInput off the absent devices), so the
-    // script's hold wins the frame.
-    if vehicle.kind().is_some() {
-        if !script.park {
-            flight.wasd = bevy::math::Vec2::new(0.0, 1.0);
-            flight.rt = 0.5;
-        }
-    } else if script.walk_at.is_some_and(|at| script.frame >= at) {
-        pending.forward = 1.0;
-        pending.yaw_delta = 0.02;
-    }
-    if vehicle.kind().is_none() {
-        let frame = script.frame;
-        let held = |holds: &[(u64, Option<u64>)]| {
-            holds
-                .iter()
-                .any(|&(from, to)| frame >= from && to.is_none_or(|r| frame < r))
-        };
-        pending.jump |= held(&script.jump_holds);
-        pending.sprint |= held(&script.sprint_holds);
-        pending.slide |= held(&script.slide_holds);
     }
 }
 

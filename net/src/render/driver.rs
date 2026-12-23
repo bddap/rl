@@ -404,8 +404,6 @@ pub(super) struct PendingInput {
     pub(super) vehicle: Option<VehicleRequest>,
 }
 
-/// A chord-issued vehicle change (rl#330): each vehicle has its own board code and
-/// exit is a code of its own — there is no cycle verb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum VehicleRequest {
     Board(VehicleKind),
@@ -632,7 +630,7 @@ fn feed_pose_windows(world: &mut World, step: u64, frame: &VehicleFrame, me: Pil
     vehicle.update_pose(step, p);
 }
 
-/// Apply a chord-issued [`VehicleRequest`], if one is pending: boarding from foot needs
+/// Apply a [`VehicleRequest`], if one is pending: boarding from foot needs
 /// the sim's leave, switching craft-to-craft doesn't, and re-requesting the current
 /// craft is a no-op (no pose-window reset mid-flight).
 fn apply_vehicle_request(world: &mut World) {
@@ -1128,6 +1126,52 @@ mod tests {
         app.insert_resource(super::super::chord_map::DiscoveredCodes::load(None));
         app.init_resource::<crab_world::debug_overlay::SimFrameStats>();
         app
+    }
+
+    #[test]
+    fn pilot_requests_specific_craft_and_drives_the_requested_context_immediately() {
+        use crate::controls::{Action::*, GcrContext::*};
+        use crate::render::{PilotScript, input::gather_input};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::input::mouse::AccumulatedMouseMotion;
+
+        let mut app = host(0);
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<crab_world::chord::Chords<crate::controls::GcrControls>>()
+            .insert_resource(
+                PilotScript::new(
+                    vec![
+                        (2, BoardShip),
+                        (3, BoardShip),
+                        (4, BoardPlane),
+                        (6, ExitVehicle),
+                    ],
+                    Some(1),
+                )
+                .with_restart_taps(vec![5]),
+            );
+        let world = app.world_mut();
+        for (frame, expected) in [OnFoot, Ship, Ship, Plane, Plane, OnFoot]
+            .into_iter()
+            .enumerate()
+        {
+            world.run_system_once(gather_input).unwrap();
+            super::apply_vehicle_request(world);
+            assert_eq!(world.resource::<super::LocalVehicle>().context(), expected);
+            let pending = world.resource::<super::PendingInput>();
+            assert_eq!(pending.forward, if expected == OnFoot { 1. } else { 0. });
+            assert_eq!(pending.restart, frame == 4);
+            let flight = world.resource::<super::FlightInput>();
+            let drive = if expected == OnFoot {
+                (Vec2::ZERO, 0.)
+            } else {
+                (Vec2::Y, 0.5)
+            };
+            assert_eq!((flight.wasd, flight.rt), drive);
+            super::take_local_control(world);
+        }
     }
 
     /// rl#409 repro: a ship boarded on a live host must answer the stick BOTH before
