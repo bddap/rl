@@ -33,7 +33,7 @@ pub fn boot(pack: Vec<u8>) {
 }
 
 fn run(pack: Vec<u8>) -> Result<()> {
-    let entries = crab_world::asset_pack::read_pack(&pack)
+    let entries = asset_pack::read_pack(&pack)
         .context("parsing assets.pack — a torn pack refuses to boot (rl#375)")?;
     tracing::info!(
         "WEB_ASSETS_PRELOADED count={} pack_bytes={}",

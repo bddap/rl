@@ -1,5 +1,5 @@
 //! Bake an asset tree into one `assets.pack` blob (rl#411 stage 6) — the web
-//! bundle's whole asset payload. See [`crab_world::asset_pack`] for the format.
+//! bundle's whole asset payload. See [`asset_pack`] for the format.
 
 use clap::Parser;
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ struct Args {
 
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let pack = crab_world::asset_pack::pack_dir(&args.root)?;
+    let pack = asset_pack::pack_dir(&args.root)?;
     std::fs::write(&args.out, &pack)?;
     println!(
         "packed {} -> {} ({} bytes)",

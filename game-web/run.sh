@@ -71,7 +71,7 @@ dist() {
   cp index.html "$DIST/"
   cp pkg/game_web.js pkg/game_web_bg.wasm "$DIST/pkg/"
   [ ! -d pkg/snippets ] || cp -r pkg/snippets "$DIST/pkg/"
-  nix-shell ../shell.nix --run "cargo run --release -p crab-world --bin pack-assets -- \
+  nix-shell ../shell.nix --run "cargo run --release -p asset-pack --bin pack-assets -- \
     --root '$ASSETS_DIR' --out '$DIST/assets.pack'"
   # Pages runs Jekyll on branch-served sites unless told not to; serve bytes as-is.
   touch "$DIST/.nojekyll"

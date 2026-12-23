@@ -11,6 +11,7 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [target.'cfg(target_family = "wasm")'.dependencies]
+asset-pack = { path = "../asset-pack" }
 net = { path = "../net", features = ["render"] }
 crab-world = { path = "../crab-world", features = ["render"] }
 frametime = { path = "../frametime" }

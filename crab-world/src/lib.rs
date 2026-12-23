@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 
-pub mod asset_pack;
 pub mod assets;
 pub mod controls;
 pub mod eval;

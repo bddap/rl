@@ -1,0 +1,9 @@
+[package]
+name = "asset-pack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clap.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
