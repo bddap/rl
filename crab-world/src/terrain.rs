@@ -36,9 +36,11 @@ const MAGIC: &[u8; 8] = b"RLTERR01";
 /// comparable to contact tolerances.
 /// 256 m keeps near-origin triangle vertices small at 129² points for the largest
 /// fixtures, instead of megabytes of zeros per world.
-/// A body thousands of times smaller than a cell needs finer cells
-/// ([`TerrainGrid::flat_with_cell_max`]): parry's contact against a triangle that
-/// much larger loses its depth and normal.
+/// On 2×2 flat cells, sweeping the 52 mm carapace across the diagonal at
+/// (pitch/2, pitch/2) for integer pitches from 1 to 32 m first lost the normal
+/// at 12 m (231:1, dot 0.595) and exceeded 1 mm depth at 32 m (615:1,
+/// 2.84 m). Failures depend on shape and placement (13 m passed). Use
+/// [`TerrainGrid::flat_with_cell_max`] for small convex hulls.
 const FLAT_CELL_MAX_M: f32 = 256.0;
 
 /// The `.terrain` metadata fields the runtime consumes; the rest of the header
@@ -435,8 +437,119 @@ impl std::ops::Deref for Terrain {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) fn probe_contacts(
+        grid: &TerrainGrid,
+        expected_pitch: f32,
+        body: &Collider,
+        normal: Vec3,
+        centres: &[Vec2],
+    ) {
+        use bevy_rapier3d::rapier::math::Pose;
+        use bevy_rapier3d::rapier::parry::query::{
+            ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher,
+        };
+        use std::f32::consts::TAU;
+
+        assert_eq!(
+            grid.cell, expected_pitch,
+            "probe sites depend on cell pitch"
+        );
+        let ground = grid.collider();
+        let support = body.raw.as_support_map().unwrap();
+        let (sunk, prediction) = (5e-4, 2e-3);
+        for &centre in centres {
+            let mut readings = vec![];
+            let mut worst = 1.0f32;
+            for yaw in 0..24 {
+                for pitch in 0..24 {
+                    let rot = Quat::from_rotation_arc(Vec3::Y, normal)
+                        * Quat::from_rotation_y(yaw as f32 * TAU / 24.0)
+                        * Quat::from_rotation_x(pitch as f32 * TAU / 24.0);
+                    let low = rot * support.local_support_point(rot.inverse() * -normal);
+                    for along in -4..4 {
+                        let xz = centre + along as f32 * Vec2::new(0.01, -0.007);
+                        let at = Pose::from_parts(grid.place(xz, 0.0) - low - normal * sunk, rot);
+                        let mut manifolds: Vec<ContactManifold<(), ()>> = vec![];
+                        DefaultQueryDispatcher
+                            .contact_manifolds(
+                                &at,
+                                &*ground.raw,
+                                &*body.raw,
+                                prediction,
+                                &mut manifolds,
+                                &mut None,
+                            )
+                            .unwrap();
+                        let deepest = manifolds
+                            .iter()
+                            .flat_map(|m| &m.points)
+                            .map(|p| p.dist)
+                            .fold(f32::INFINITY, f32::min);
+                        assert!(deepest < prediction, "no contact at {at:?}");
+                        // Include every penetrating manifold and the closest
+                        // prediction when all the points are separated.
+                        for m in manifolds {
+                            if m.points.iter().any(|p| p.dist <= deepest.max(0.0)) {
+                                let dot = m.local_n1.dot(normal);
+                                assert!(dot >= 0.995, "normal {:?} at {at:?}", m.local_n1);
+                                worst = worst.min(dot);
+                            }
+                        }
+                        readings.push(deepest);
+                    }
+                }
+            }
+            readings.sort_by(f32::total_cmp);
+            let median = readings[readings.len() / 2];
+            eprintln!(
+                "{} m grid {centre:?}: median {median}, deepest {}, shallowest {}, minimum normal dot {worst}",
+                grid.extent_x(),
+                readings[0],
+                readings.last().unwrap()
+            );
+            assert!((median + sunk).abs() < 1e-4, "median reading {median} m");
+            assert!(
+                readings[0] > -2.0 * sunk,
+                "deepest reading {} m",
+                readings[0]
+            );
+        }
+    }
+
+    #[test]
+    fn vehicle_contacts() {
+        let body = crate::vehicle::vehicle_collider();
+        for extent in [512.0, 16_384.0] {
+            probe_contacts(
+                &TerrainGrid::flat(extent),
+                256.0,
+                &body,
+                Vec3::Y,
+                &[
+                    Vec2::new(64., 64.),
+                    Vec2::new(0., 64.),
+                    Vec2::ZERO,
+                    Vec2::splat(128.),
+                ],
+            );
+        }
+        // Three coplanar triangles rise 6 m per cell along both axes. The
+        // interior, diagonal and shared cell edge thus have one exact normal.
+        probe_contacts(
+            &TerrainGrid::gcr(),
+            30.0,
+            &body,
+            Vec3::new(-6., 30., -6.).normalize(),
+            &[
+                Vec2::new(82., -908.),
+                Vec2::new(90., -900.),
+                Vec2::new(105., -900.),
+            ],
+        );
+    }
 
     #[test]
     fn committed_gcr_artifact_parses_and_is_datum_shifted() {
