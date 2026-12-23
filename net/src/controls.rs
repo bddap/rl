@@ -1,20 +1,6 @@
-use crab_world::chord::{ChordDir, ChordEntry, ChordRegistry};
 use crab_world::controls::{Binding, ControlScheme, Glyph, KbBinding, PadBinding};
 
 pub struct GcrControls;
-
-pub const GCR_CHORDS: ChordRegistry<Action> = ChordRegistry::new(&[
-    ChordEntry {
-        code: &[ChordDir::Left, ChordDir::Right],
-        action: Action::ToggleDebugOverlay,
-        label: "Perf overlay",
-    },
-    ChordEntry {
-        code: crab_world::chord::QUIT_CODE,
-        action: Action::Quit,
-        label: "Quit round",
-    },
-]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GcrContext {
@@ -59,7 +45,6 @@ pub enum Action {
     MenuDown,
     MenuConfirm,
     MenuBack,
-    Command,
     Performance,
     RevealControls,
     BoardPlane,
@@ -67,7 +52,6 @@ pub enum Action {
     ExitVehicle,
     Restart,
     Quit,
-    ToggleDebugOverlay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,7 +81,6 @@ pub enum Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseInput {
     Motion,
-    Right,
     Middle,
     Left,
 }
@@ -135,22 +118,6 @@ impl ControlScheme for GcrControls {
         &BINDINGS
     }
 
-    fn chords() -> ChordRegistry<Action> {
-        GCR_CHORDS
-    }
-
-    fn chord_modifier() -> Action {
-        Action::Command
-    }
-    fn direction(dir: ChordDir) -> Action {
-        match dir {
-            ChordDir::Up => Action::MoveForward,
-            ChordDir::Down => Action::MoveBack,
-            ChordDir::Left => Action::StrafeLeft,
-            ChordDir::Right => Action::StrafeRight,
-        }
-    }
-
     fn contexts() -> &'static [GcrContext] {
         &[
             GcrContext::OnFoot,
@@ -186,7 +153,7 @@ impl ControlScheme for GcrControls {
             Key::Tab => return Glyph::Icon("controls/keyboard_tab.png"),
             Key::Space => return Glyph::Icon("controls/keyboard_space.png"),
             Key::Shift => "Shift",
-            Key::Escape => return Glyph::Icon("controls/keyboard_escape.png"),
+            Key::Escape => "Esc",
             Key::ArrowUp => "Up",
             Key::ArrowDown => "Down",
             Key::Digit1 => "1",
@@ -223,7 +190,6 @@ impl ControlScheme for GcrControls {
 
     fn mouse_glyph(mouse: MouseInput) -> Glyph {
         Glyph::Icon(match mouse {
-            MouseInput::Right => return Glyph::Label("RMB"),
             MouseInput::Middle => return Glyph::Label("MMB"),
             MouseInput::Motion => "controls/mouse_move.png",
             MouseInput::Left => "controls/mouse_left.png",
@@ -483,9 +449,9 @@ pub const BINDINGS: [Binding<GcrControls>; 37] = [
     },
     Binding {
         contexts: &[GcrContext::OnFoot, GcrContext::Plane, GcrContext::Ship],
-        action: Action::Command,
-        label: "and tap in order, then release",
-        keyboard: KbBinding::hold(&[], &[MouseInput::Right]),
+        action: Action::Quit,
+        label: "one second to quit",
+        keyboard: KbBinding::hold(&[Key::Escape], &[]),
         pad: PadBinding::hold(&[PadButton::RightStickClick]),
     },
     Binding {
@@ -496,9 +462,9 @@ pub const BINDINGS: [Binding<GcrControls>; 37] = [
             GcrContext::Ship,
         ],
         action: Action::Performance,
-        label: "Performance",
+        label: "Tap for performance",
         keyboard: KbBinding::new(&[Key::F3], &[]),
-        pad: PadBinding::new(&[]),
+        pad: PadBinding::new(&[PadButton::RightStickClick]),
     },
     Binding {
         contexts: &[
@@ -551,7 +517,6 @@ mod bevy_glue {
     impl MouseInput {
         pub fn mouse_button(self) -> Option<MouseButton> {
             match self {
-                MouseInput::Right => Some(MouseButton::Right),
                 MouseInput::Middle => Some(MouseButton::Middle),
                 MouseInput::Left => Some(MouseButton::Left),
                 MouseInput::Motion => None,
@@ -610,7 +575,7 @@ mod tests {
         Device, Glyph, assert_scheme_well_formed, binding, legend, reveal_glyph,
     };
 
-    const ALL_ACTIONS: [Action; 39] = [
+    const ALL_ACTIONS: [Action; 37] = [
         Action::MoveForward,
         Action::MoveBack,
         Action::StrafeLeft,
@@ -641,7 +606,6 @@ mod tests {
         Action::MenuDown,
         Action::MenuConfirm,
         Action::MenuBack,
-        Action::Command,
         Action::Performance,
         Action::RevealControls,
         Action::BoardPlane,
@@ -649,7 +613,6 @@ mod tests {
         Action::ExitVehicle,
         Action::Restart,
         Action::Quit,
-        Action::ToggleDebugOverlay,
     ];
     const ALL_CONTEXTS: [GcrContext; 4] = [
         GcrContext::OnFoot,
@@ -657,48 +620,6 @@ mod tests {
         GcrContext::Ship,
         GcrContext::Menu,
     ];
-
-    #[test]
-    fn round_commands() {
-        assert_eq!(GCR_CHORDS.lookup(&[]), None);
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Left, ChordDir::Right]),
-            Some(Action::ToggleDebugOverlay)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[
-                ChordDir::Up,
-                ChordDir::Up,
-                ChordDir::Down,
-                ChordDir::Down,
-                ChordDir::Left,
-                ChordDir::Right
-            ]),
-            Some(Action::Quit)
-        );
-    }
-
-    /// Quit replaced the timed hold-to-quit guard, so it must stay the hardest command
-    /// to fat-finger: a stray extra tap after ANY registered code must never quit —
-    /// i.e. Quit's code is at least two taps longer than every other code. (Length,
-    /// not just prefix-freedom: one accidental repeat is the realistic slip.)
-    #[test]
-    fn quit_code_survives_a_stray_tap_after_any_other_code() {
-        let quit_len = GCR_CHORDS
-            .entries()
-            .iter()
-            .find(|e| e.action == Action::Quit)
-            .unwrap()
-            .code
-            .len();
-        assert!(
-            GCR_CHORDS
-                .entries()
-                .iter()
-                .all(|e| e.action == Action::Quit || e.code.len() + 2 <= quit_len),
-            "Quit's code must be ≥2 taps longer than every other code"
-        );
-    }
 
     #[test]
     fn scheme_is_well_formed() {
@@ -734,15 +655,13 @@ mod tests {
                 | Action::MenuDown
                 | Action::MenuConfirm
                 | Action::MenuBack
-                | Action::Command
                 | Action::Performance
                 | Action::RevealControls
                 | Action::BoardPlane
                 | Action::BoardShip
                 | Action::ExitVehicle
                 | Action::Restart
-                | Action::Quit
-                | Action::ToggleDebugOverlay => true,
+                | Action::Quit => true,
             }
         }
         fn ctx_classified(c: GcrContext) -> bool {
@@ -759,46 +678,18 @@ mod tests {
     }
 
     #[test]
-    fn legend_lists_each_available_binding_and_command_in_order() {
-        use GcrContext::*;
+    fn legend_lists_each_available_binding_in_order() {
         for ctx in ALL_CONTEXTS {
             for device in [Device::KeyboardMouse, Device::Gamepad] {
                 let lines = legend::<GcrControls>(ctx, device);
                 let mut lines = lines.iter();
-                for row in BINDINGS.iter().filter(|row| row.action != Action::Command) {
+                for row in &BINDINGS {
                     let glyphs = row.glyphs(device);
                     if row.contexts.contains(&ctx) && !glyphs.is_empty() {
                         let line = lines.next().unwrap();
                         assert_eq!(line.label, row.label);
                         assert_eq!(line.hold, row.is_hold(device));
-                        assert!(!line.command);
                         assert_eq!(line.glyphs, glyphs);
-                    }
-                }
-                if ctx != Menu {
-                    let header = lines.next().unwrap();
-                    assert!(header.command && header.hold);
-                    assert_eq!(
-                        header.glyphs,
-                        binding::<GcrControls>(Action::Command)
-                            .unwrap()
-                            .glyphs(device)
-                    );
-                    assert!(!header.glyphs.is_empty());
-                    for entry in GCR_CHORDS.entries() {
-                        let line = lines.next().unwrap();
-                        assert_eq!(line.label, entry.label);
-                        assert!(line.command && !line.hold);
-                        let expected: Vec<_> = entry
-                            .code
-                            .iter()
-                            .map(|&dir| {
-                                binding::<GcrControls>(GcrControls::direction(dir))
-                                    .unwrap()
-                                    .glyphs(device)[0]
-                            })
-                            .collect();
-                        assert_eq!(line.glyphs, expected);
                     }
                 }
                 assert_eq!(lines.next(), None);

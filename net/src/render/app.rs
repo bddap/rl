@@ -2,7 +2,7 @@ use super::driver::{
     LocalVehicle, PendingRound, drive_client_sim, ensure_round_installed, insert_core,
     teardown_round,
 };
-use super::input::{gather_input, grab_cursor, quit_game, release_cursor};
+use super::input::{gather_input, grab_cursor, release_cursor};
 use super::scene::{
     apply_transforms, place_extraction_pillar, reconcile_avatars, spawn_fp_camera, spawn_world,
     sync_ground_anchor,
@@ -59,18 +59,14 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
     // lifecycle, and the per-phase sync systems below only retarget its ActiveContext
     // (Menu ↔ vehicles).
     app.add_plugins(crab_world::controls::ControlsOverlayPlugin::<GcrControls>::default());
-    crab_world::chord::install_chords::<GcrControls>(&mut app);
     // In-game screenshot (rl#405): L3+R3 chord / F12, PNG + OTLP line.
     #[cfg(not(target_family = "wasm"))]
     super::live_screenshot::install(&mut app);
     app.add_systems(
-        PreUpdate,
-        (
-            crab_world::chord::reset_chords::<GcrControls>.run_if(not(in_state(AppPhase::Playing))),
-            toggle_debug_overlay,
-        )
-            .chain()
-            .after(crab_world::chord::capture_chords::<GcrControls>),
+        Update,
+        session_controls
+            .after(sync_controls_context)
+            .after(sync_menu_controls_context),
     );
 
     app.init_non_send::<PendingRound>()
@@ -81,9 +77,6 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
                 spawn_world,
                 spawn_fp_camera,
                 super::audio::spawn_wind,
-                // A modifier held across menu-confirm must not smuggle menu-time d-pad
-                // taps into the round as a chord (rl#330).
-                crab_world::chord::reset_chords::<GcrControls>,
             )
                 .chain(),
         )
@@ -116,10 +109,7 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
                 super::ambience::despawn_ambience,
             ),
         )
-        .add_systems(
-            Update,
-            (grab_cursor, quit_game).run_if(in_state(AppPhase::Playing)),
-        )
+        .add_systems(Update, grab_cursor.run_if(in_state(AppPhase::Playing)))
         .add_systems(
             Update,
             (
@@ -210,19 +200,78 @@ pub(super) fn install_craft_physics(app: &mut App) {
     super::physics_pump::park_fixed_auto_pump(app);
 }
 
-fn toggle_debug_overlay(
+#[derive(Default)]
+struct SessionInput {
+    key: Option<(KeyCode, std::time::Duration)>,
+    clicks: BTreeMap<Entity, (GamepadButton, std::time::Duration)>,
+    in_menu: bool,
+}
+
+fn session_controls(
     context: Res<ActiveContext<GcrControls>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    pads: Query<&Gamepad>,
-    chords: Res<crab_world::chord::Chords<GcrControls>>,
+    pads: Query<(Entity, &Gamepad)>,
+    time: Res<Time<Real>>,
+    mut input: Local<SessionInput>,
     mut overlay: ResMut<crab_world::debug_overlay::DebugOverlay>,
+    mut exit: MessageWriter<AppExit>,
 ) {
-    if controls::context_binding(&controls::BINDINGS, context.get(), Action::Performance)
-        .just_pressed(&keys, &mouse, &pads)
-        || chords.executed(Action::ToggleDebugOverlay)
-    {
+    use std::time::Duration;
+    let ctx = context.get();
+    let menu = ctx == GcrContext::Menu;
+    if input.in_menu != menu {
+        *input = SessionInput {
+            in_menu: menu,
+            ..default()
+        };
+    }
+    let row = |action| controls::context_binding(&controls::BINDINGS, ctx, action);
+    let performance = row(Action::Performance);
+    let quit = (!menu).then(|| row(Action::Quit));
+    let mut toggle = performance.keys().any(|key| keys.just_pressed(key));
+    let now = time.elapsed();
+    let held = |start: Duration| now - start >= Duration::from_secs(1);
+    let mut leave = false;
+    if let Some(key) = quit.and_then(|q| q.keys().find(|&k| keys.just_pressed(k))) {
+        input.key = Some((key, now));
+    }
+    if let Some((key, start)) = input.key {
+        if keys.pressed(key) {
+            leave = held(start);
+        } else {
+            input.key = None;
+        }
+    }
+
+    // Both sticks take a screenshot. Consume the entire click in either order.
+    for (id, pad) in &pads {
+        let mut buttons = performance
+            .buttons()
+            .chain(quit.into_iter().flat_map(|q| q.buttons()));
+        if let Some(button) = buttons.find(|&b| pad.just_pressed(b)) {
+            input.clicks.insert(id, (button, now));
+        }
+    }
+    input.clicks.retain(|&id, &mut (button, start)| {
+        let Ok((_, pad)) = pads.get(id) else {
+            return false;
+        };
+        if pad.pressed(GamepadButton::LeftThumb) || pad.just_released(GamepadButton::LeftThumb) {
+            return false;
+        }
+        let long = held(start) && quit.is_some_and(|q| q.buttons().any(|b| b == button));
+        if pad.pressed(button) {
+            leave |= long;
+            return true;
+        }
+        toggle |= !long && pad.just_released(button) && performance.buttons().any(|b| b == button);
+        false
+    });
+    if toggle {
         overlay.visible = !overlay.visible;
+    }
+    if leave {
+        exit.write(AppExit::Success);
     }
 }
 
@@ -237,4 +286,101 @@ pub(super) fn sync_controls_context(
 /// the one Menu context (rl#117).
 fn sync_menu_controls_context(mut ctx: ResMut<ActiveContext<GcrControls>>) {
     ActiveContext::sync(&mut ctx, GcrContext::Menu);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crab_world::debug_overlay::DebugOverlay;
+    use std::time::Duration;
+
+    #[test]
+    fn session_taps_holds_and_screenshots() {
+        for pad in [false, true] {
+            let mut app = App::new();
+            app.init_resource::<Time<Real>>()
+                .init_resource::<ActiveContext<GcrControls>>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<DebugOverlay>()
+                .add_systems(Update, session_controls);
+            let id = app.world_mut().spawn(Gamepad::default()).id();
+            let second = app.world_mut().spawn(Gamepad::default()).id();
+            let mut frame = |ctx, ms, down, other, visible, quit| {
+                let world = app.world_mut();
+                use bevy::ecs::system::RunSystemOnce;
+                world
+                    .run_system_once(move |mut context: ResMut<ActiveContext<GcrControls>>| {
+                        ActiveContext::sync(&mut context, ctx)
+                    })
+                    .unwrap();
+                world
+                    .resource_mut::<Time<Real>>()
+                    .advance_by(Duration::from_millis(ms));
+                let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+                keys.clear();
+                if !pad {
+                    if down {
+                        keys.press(KeyCode::Escape);
+                    } else {
+                        keys.release(KeyCode::Escape);
+                    }
+                    if other {
+                        keys.press(KeyCode::F3);
+                    } else {
+                        keys.release(KeyCode::F3);
+                    }
+                } else {
+                    let mut extra = world.get_mut::<Gamepad>(second).unwrap();
+                    extra.digital_mut().clear();
+                    if ms == 999 {
+                        extra.digital_mut().press(GamepadButton::RightThumb);
+                    }
+                    let mut gp = world.get_mut::<Gamepad>(id).unwrap();
+                    let buttons = gp.digital_mut();
+                    buttons.clear();
+                    for (button, active) in [
+                        (GamepadButton::RightThumb, down),
+                        (GamepadButton::LeftThumb, other),
+                    ] {
+                        if active {
+                            buttons.press(button);
+                        } else {
+                            buttons.release(button);
+                        }
+                    }
+                }
+                app.update();
+                assert_eq!(app.world().resource::<DebugOverlay>().visible, visible);
+                assert_eq!(app.should_exit().is_some(), quit);
+            };
+            use GcrContext::*;
+            frame(Menu, 0, true, false, false, false);
+            frame(Menu, 1200, true, false, false, false);
+            frame(OnFoot, 1200, true, false, false, false);
+            frame(OnFoot, 10, false, false, false, false);
+            if pad {
+                for first in [true, false] {
+                    frame(OnFoot, 0, first, !first, false, false);
+                    frame(OnFoot, 10, true, true, false, false);
+                    frame(OnFoot, 1100, true, false, false, false);
+                    frame(OnFoot, 10, false, false, false, false);
+                }
+            }
+            if !pad {
+                frame(OnFoot, 0, true, false, false, false);
+                frame(OnFoot, 100, false, false, false, false);
+            }
+            for visible in [true, false] {
+                frame(Plane, 1200, pad, !pad, visible != pad, false);
+                frame(Plane, 150, pad, !pad, visible != pad, false);
+                frame(Plane, 10, false, false, visible, false);
+            }
+            frame(Ship, 0, true, false, false, false);
+            frame(Ship, 1100, false, false, false, false);
+            frame(Ship, 1500, true, false, false, false);
+            // A second controller starts its own hold one millisecond before the first finishes.
+            frame(Ship, 999, true, false, false, false);
+            frame(Ship, 1, true, false, false, true);
+        }
+    }
 }

@@ -3,8 +3,7 @@
 At `8fdd923` a runner can win without another player doing anything. A pilot can
 change craft in flight, but neither craft can save the runner. Keep the movement
 and shared world. Spend the next design trial on an intervention that changes
-the outcome. Holding the command modifier takes WASD away from steering
-until the player releases it.
+the outcome.
 
 This is the #447 baseline for the rescue checklist in #451.
 **Keep** preserves a capability, **rework** names its next box and **cut** names
@@ -25,10 +24,10 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 * **Solo** — launch `game play`, press Down and Enter, then walk with W.
   While moving, press 1 to enter the plane or 2 to enter the ship.
   Press F to exit and R to restart.
-  On a pad use Y, X, B and Start. Release W before using commands.
-  Hold right mouse and tap AD for performance or WWSSAD to quit.
-  On pad hold R3 and tap the same directions on the d-pad. Release
-  the modifier after each sequence.
+  On a pad use Y, X, B and Start.
+  Tap F3 or R3 to toggle the performance graph while moving.
+  Press both sticks together to take a screenshot.
+  In a round, hold Esc or R3 alone for one second to quit.
 * **Pair** — run `game play --host --discover-secs 16` and
   `game play --join --discover-secs 16` in separate windows on the same
   machine. Repeat the walk and actions on both. Check for two participants,
@@ -89,15 +88,15 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Device hints and legend | Tab or View, `ControlsOverlayPlugin`, reveal and glyph tests | Keep device-specific help because the same button has different jobs on foot and aboard. |
 | Context dispatch | `GcrControls`, `gather_input`, rebind tests | Keep named directions and device inputs with their prompts so changing a cockpit binding cannot change the other craft. |
 | Ship lift and roll | `ship_keys_match_pad_axes_and_prompts` checks Shift/C for up/down and Q/E for left/right roll | Keep keyboard and pad on the same axes so either device gives full flight control. |
-| Held command entry | #330, `GCR_CHORDS`, Solo, `code_buffers_while_held` | Cut in **Cut chord codes** because typing suppresses WASD and d-pad motion (sticks stay live) and execution waits for release. |
-| Discovery tree | #358 and #380, Solo, Pair, `legend_lists_each_available_binding_and_command_in_order` | Retired in **Remove discovery** because players need to see how to act before their first attempt. |
+| Direction input | #330, `gather_input`, solo and paired play | Keep steering live through button presses in every seat. |
+| Discovery tree | #358 and #380, Solo, Pair, `legend_lists_each_available_binding_in_order` | Retired in **Remove discovery** because players need to see how to act before their first attempt. |
 | Saved and shared codes | #398, Solo and Pair with stale files, `snapshot_ends_at_last_input_watermark` | Retired in **Remove code state** because the legend needs no play history. |
 | Tap notes and resolution | #359, #380, command entry during walking and flight | Cut (retired) because the notes compete with movement cues. |
-| Free play | #369, `ChordCapture`, `long_codes_are_captured_whole` | Cut in **Remove free play** because unbounded phrases tie up the direction keys with no round action. |
-| World audio during commands | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels so command entry preserves speed and gait cues. |
+| Free play | #369, direction inputs in `dispatch` | Cut because movement never needs to wait for a phrase. |
+| World audio during play | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels to preserve speed and gait cues. |
 | Restart, exit and boarding shortcuts | `input::gather_input`, Solo and Pair | Keep direct presses so boarding and retry leave steering live. |
-| Quit | `quit_game`, Solo and stray-tap guard test | Rework in **Safe exit** because hiding process exit behind six taps makes it hard to leave deliberately. |
-| Performance overlay | F3 or LR, `debug_overlay`, Solo and ring cap test | Keep the FPS, simulation time and frame graph for diagnosing missed inputs. |
+| Quit | `session_controls`, hold Esc or R3 for one second in play | Require a continuous hold so a tap cannot exit. |
+| Performance overlay | Tap F3 or R3, `session_controls`, Solo and ring cap test | Keep the FPS, simulation time and frame graph for diagnosing missed inputs. |
 | Party HUD | #38, Tree finds lobby roster and in-round logs but no Party line | Rework in **Party line** so a runner can tell who is still available after a departure. |
 | UI scaling | `app_boot::ui_scale_for`, Solo and scale tests | Keep one physical-height rule for menus and prompts across display sizes. |
 

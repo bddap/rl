@@ -124,7 +124,6 @@ pub(super) fn gather_input(
     time: Res<Time>,
     vehicle: Res<super::driver::LocalVehicle>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
-    chords: Res<crab_world::chord::Chords<controls::GcrControls>>,
     mut pilot: Option<ResMut<PilotScript>>,
     mut pending: ResMut<PendingInput>,
     mut flight: ResMut<FlightInput>,
@@ -132,12 +131,6 @@ pub(super) fn gather_input(
     mut yaw: ResMut<CameraYaw>,
 ) {
     let dt = time.delta_secs();
-
-    // While a chord is being typed (rl#330) the WASD keys and d-pad ARE the code entry,
-    // so their movement/flight readings go quiet for the span of the hold — including
-    // the release frame (`typing`, not `capturing`: a release-frame tap joins the code
-    // and must not also blip movement); the sticks stay live (analog is out of scope).
-    let typing = chords.typing();
 
     use super::driver::VehicleRequest;
     use crab_world::vehicle::VehicleKind;
@@ -187,7 +180,6 @@ pub(super) fn gather_input(
         &gamepads,
         delta,
         dt,
-        typing,
         &mut pending,
         &mut flight,
     );
@@ -208,7 +200,6 @@ fn dispatch(
     pads: &Query<&Gamepad>,
     delta: Vec2,
     dt: f32,
-    typing: bool,
     pending: &mut PendingInput,
     flight: &mut FlightInput,
 ) -> Vec2 {
@@ -223,13 +214,7 @@ fn dispatch(
             Vec2::ZERO
         }
     };
-    let axis = |positive, negative| {
-        if typing {
-            0.
-        } else {
-            (held(positive) as i32 - held(negative) as i32) as f32
-        }
-    };
+    let axis = |positive, negative| (held(positive) as i32 - held(negative) as i32) as f32;
     *flight = default();
     pending.forward = 0.;
     pending.strafe = 0.;
@@ -259,8 +244,7 @@ fn dispatch(
     };
     let keyboard = |action| {
         let b = row(action);
-        !typing
-            && (b.keys().any(|k| keys.pressed(k)) || b.mouse_buttons().any(|m| mouse.pressed(m)))
+        b.keys().any(|k| keys.pressed(k)) || b.mouse_buttons().any(|m| mouse.pressed(m))
     };
     let button = |a| {
         keyboard(a)
@@ -301,18 +285,6 @@ fn dispatch(
         _ => {}
     }
     Vec2::ZERO
-}
-
-/// Quit is a chord (rl#330) — its code is ≥2 taps longer than every other (tested),
-/// the chord system's replacement for the old timed pad hold: no stray tap after
-/// another code can end the round, on both devices through the one path.
-pub(super) fn quit_game(
-    chords: Res<crab_world::chord::Chords<controls::GcrControls>>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    if chords.executed(Action::Quit) {
-        exit.write(AppExit::Success);
-    }
 }
 
 pub(super) fn grab_cursor(mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
@@ -379,8 +351,8 @@ mod tests {
         );
         assert_eq!(glyphs(OnFoot, Pad, "Forward"), [Glyph::Label("D-right")]);
         assert_eq!(
-            glyphs(Ship, Pad, "Perf overlay"),
-            [Glyph::Label("D-left"), Glyph::Label("D-up")]
+            glyphs(Ship, Pad, "Tap for performance"),
+            [Glyph::Label("R3")]
         );
         assert_eq!(
             glyphs(OnFoot, KeyboardMouse, "Extract"),
@@ -388,7 +360,7 @@ mod tests {
         );
         for ctx in [Menu, OnFoot, Plane, Ship] {
             assert_eq!(
-                glyphs(ctx, KeyboardMouse, "Performance"),
+                glyphs(ctx, KeyboardMouse, "Tap for performance"),
                 [Glyph::Icon("controls/keyboard_v.png")]
             );
             assert_eq!(glyphs(ctx, KeyboardMouse, "Controls"), [Glyph::Label("C")]);
@@ -429,7 +401,6 @@ mod tests {
                 &pads,
                 Vec2::ZERO,
                 0.,
-                false,
                 &mut foot,
                 &mut default(),
             );
@@ -486,7 +457,6 @@ mod tests {
             &state.get(&world).unwrap(),
             delta,
             0.,
-            false,
             &mut foot,
             &mut flight,
         );

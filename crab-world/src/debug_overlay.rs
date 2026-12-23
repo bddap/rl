@@ -1,4 +1,4 @@
-//! Developer debug overlay (rl#326): OFF by default, F3 (or a surface's chord) toggles it
+//! The performance overlay starts hidden and can be toggled
 //! at runtime. Deliberately outside the gameplay HUD/controls chrome — the clean-screen
 //! rule for normal play doesn't apply to it, but it must render NOTHING until toggled.
 //! Widgets so far: FPS counter + sim-time readout + frame-time graph; new widgets are
@@ -22,9 +22,6 @@ const OK_MS: f32 = 33.4;
 
 pub struct DebugOverlayPlugin;
 
-/// Toggle state as a resource (not just the root's `Visibility`) so surfaces without a
-/// keyboard — the fp-screenshot evidence path, GCR's chord toggle — can flip it from
-/// outside this module.
 #[derive(Resource, Default)]
 pub struct DebugOverlay {
     pub visible: bool,

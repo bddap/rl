@@ -22,17 +22,6 @@ pub trait ControlScheme: 'static + Send + Sync {
 
     fn bindings() -> &'static [Binding<Self>];
 
-    /// The surface's chord-code registry (rl#330) — the one table of code → command
-    /// assignments, owned by the scheme so every install site and the well-formedness
-    /// checks read the same data. A chorded action must NOT also appear in
-    /// [`bindings`](ControlScheme::bindings): two live triggers for one command drift
-    /// (enforced by [`assert_scheme_well_formed`]). A surface without chords declares
-    /// an empty registry — explicitly, so the absence is a decision, not a default.
-    fn chords() -> crate::chord::ChordRegistry<Self::Action>;
-
-    fn chord_modifier() -> Self::Action;
-    fn direction(dir: crate::chord::ChordDir) -> Self::Action;
-
     fn contexts() -> &'static [Self::Context];
 
     fn context_label(ctx: Self::Context) -> &'static str;
@@ -126,7 +115,6 @@ pub struct LegendLine {
     pub label: &'static str,
     pub hold: bool,
     pub glyphs: Vec<Glyph>,
-    pub command: bool,
 }
 
 pub fn legend<S: ControlScheme + ?Sized>(ctx: S::Context, device: Device) -> Vec<LegendLine> {
@@ -138,7 +126,7 @@ pub fn legend_for<S: ControlScheme + ?Sized>(
     ctx: S::Context,
     device: Device,
 ) -> Vec<LegendLine> {
-    let mut lines: Vec<_> = bindings
+    bindings
         .iter()
         .filter(|b| b.contexts.contains(&ctx))
         .filter_map(|b| {
@@ -149,37 +137,10 @@ pub fn legend_for<S: ControlScheme + ?Sized>(
             Some(LegendLine {
                 label: b.label,
                 hold: b.is_hold(device),
-                command: b.action == S::chord_modifier(),
                 glyphs,
             })
         })
-        .collect();
-    let Some(modifier) = lines.iter().position(|line| line.command) else {
-        return lines;
-    };
-    let header = lines.remove(modifier);
-    lines.push(header);
-    for entry in S::chords().entries() {
-        let glyphs = entry
-            .code
-            .iter()
-            .flat_map(|&dir| {
-                let action = S::direction(dir);
-                bindings
-                    .iter()
-                    .find(|b| b.action == action)
-                    .unwrap()
-                    .glyphs(device)
-            })
-            .collect();
-        lines.push(LegendLine {
-            label: entry.label,
-            command: true,
-            hold: false,
-            glyphs,
-        });
-    }
-    lines
+        .collect()
 }
 
 pub fn reveal_glyph<S: ControlScheme + ?Sized>(device: Device) -> Option<Glyph> {
@@ -190,42 +151,20 @@ pub fn assert_scheme_well_formed<S: ControlScheme + ?Sized>(
     all_actions: &[S::Action],
     all_contexts: &[S::Context],
 ) {
-    S::chords().assert_well_formed();
     for &a in all_actions {
         let n_bind = S::bindings().iter().filter(|b| b.action == a).count();
-        let n_chord = S::chords()
-            .entries()
-            .iter()
-            .filter(|e| e.action == a)
-            .count();
-        // Exactly ONE trigger route per action (rl#330): a direct binding OR a chord
-        // code, never both and never two of either — a second live trigger for the
-        // same command is the drift the migration deletes.
-        assert_eq!(
-            n_bind + n_chord,
-            1,
-            "{a:?} has {n_bind} bindings and {n_chord} chord codes; want exactly one \
-             trigger route total"
+        assert_eq!(n_bind, 1, "expected one binding for {a:?}");
+        let b = binding::<S>(a).unwrap();
+        assert!(
+            !b.contexts.is_empty() && b.contexts.iter().all(|ctx| all_contexts.contains(ctx)),
+            "{a:?} needs valid contexts"
         );
-        if n_bind == 1 {
-            let b = binding::<S>(a).unwrap();
-            assert!(
-                !b.contexts.is_empty() && b.contexts.iter().all(|ctx| all_contexts.contains(ctx)),
-                "{a:?} needs valid contexts"
-            );
-            assert!(
-                !b.glyphs(Device::KeyboardMouse).is_empty()
-                    || !b.glyphs(Device::Gamepad).is_empty(),
-                "{a:?} is bound on no device (would be invisible/unusable)"
-            );
-        }
+        assert!(
+            !b.glyphs(Device::KeyboardMouse).is_empty() || !b.glyphs(Device::Gamepad).is_empty(),
+            "{a:?} is bound on no device (would be invisible/unusable)"
+        );
     }
-    assert_eq!(
-        S::bindings().len() + S::chords().entries().len(),
-        all_actions.len(),
-        "the binding table or chord registry has rows for actions not in the exhaustive \
-         list (a stale/dup row)"
-    );
+    assert_eq!(S::bindings().len(), all_actions.len());
     assert!(
         !all_contexts.is_empty(),
         "a scheme needs at least one context"
@@ -465,52 +404,38 @@ mod overlay {
                     } else {
                         Display::None
                     },
-                    column_gap: Val::Px(24.0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(6.0),
                     ..default()
                 },
                 LegendColumn::<S> { ctx, device },
             ))
-            .with_children(|panel| {
-                let lines = legend::<S>(ctx, device);
-                for group in lines.chunk_by(|a, b| a.command == b.command) {
-                    panel
-                        .spawn(Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: Val::Px(6.0),
-                            ..default()
-                        })
-                        .with_children(|col| {
-                            for line in group {
-                                col.spawn(Node {
-                                    flex_direction: FlexDirection::Row,
-                                    align_items: AlignItems::Center,
-                                    column_gap: Val::Px(8.0),
-                                    ..default()
-                                })
-                                .with_children(|row| {
-                                    for &glyph in &line.glyphs {
-                                        spawn_glyph(row, asset_server, glyph);
-                                    }
-                                    let label = if line.hold {
-                                        format!("Hold {}", line.label)
-                                    } else {
-                                        line.label.to_string()
-                                    };
-                                    row.spawn((
-                                        Text::new(label),
-                                        TextFont {
-                                            font_size: FontSize::Px(17.0),
-                                            ..default()
-                                        },
-                                        TextColor(if line.command && line.hold {
-                                            Color::srgb(1.0, 0.95, 0.6)
-                                        } else {
-                                            Color::srgb(0.95, 0.95, 0.95)
-                                        }),
-                                    ));
-                                });
-                            }
-                        });
+            .with_children(|col| {
+                for line in legend::<S>(ctx, device) {
+                    col.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(8.0),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        for &glyph in &line.glyphs {
+                            spawn_glyph(row, asset_server, glyph);
+                        }
+                        let label = if line.hold {
+                            format!("Hold {}", line.label)
+                        } else {
+                            line.label.to_string()
+                        };
+                        row.spawn((
+                            Text::new(label),
+                            TextFont {
+                                font_size: FontSize::Px(17.0),
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                        ));
+                    });
                 }
             });
     }

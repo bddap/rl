@@ -20,8 +20,8 @@ order of events here. Measure reaction budgets again at real time.
 * **Two windows.** Run `game play --host --discover-secs 16` and
   `game play --join --discover-secs 16`. Both agreed on two players in
   2.8 and 2.5 seconds respectively. Sprint forward with the action held
-  at 01. In the other window hold right mouse at 03, tap W then A and
-  release the mouse. Throttle with W at 07, steer right at 11. Stop the
+  at 01. In the other window, board the plane at 03.
+  Throttle with W at 07, steer right at 11. Stop the
   runner at 12 for two seconds to wait for the turn. At 07–09 a dark ring
   covers the pilot's view. Two tones give way to engine noise on the mixed
   track. At 11–15 the pilot sees the moon and a green sliver while the runner
@@ -32,8 +32,9 @@ order of events here. Measure reaction budgets again at real time.
   No result in 68 seconds. There is a direction but no decision about a
   partner. This short run says nothing about whether the goal is reachable.
 * **Reverse the window assignments.** Both peers agreed in 2.8 seconds.
-  A first attempt produced no cockpit transition. Hold each letter for
-  0.75 seconds on the repeat. Throttle at 08, rudder left at 10. Sidestep
+  A first attempt produced no cockpit transition. On the repeat,
+  hold each boarding input for 0.75 seconds.
+  Throttle at 08, rudder left at 10. Sidestep
   and jump at 11 to clear the expected pass, resume at 12 and jump at 16.
   These are planned responses. At 09 the pilot sees a blue capsule.
   Around 11 the ground view goes gray, then a bright little plane appears

@@ -1094,25 +1094,25 @@ mod tests {
 
     #[test]
     fn direct_presses_change_seats_and_restart_without_releasing_movement() {
-        use crate::controls::{GcrContext::*, GcrControls};
+        use crate::controls::GcrContext::*;
         use crate::render::input::gather_input;
         use GamepadButton::*;
         use KeyCode::*;
         use bevy::ecs::system::RunSystemOnce;
         use bevy::input::mouse::AccumulatedMouseMotion;
-        use crab_world::chord::{Chords, capture_chords};
 
         for pad in [false, true] {
             let mut app = host(0);
             app.init_resource::<ButtonInput<KeyCode>>()
                 .init_resource::<ButtonInput<MouseButton>>()
-                .init_resource::<AccumulatedMouseMotion>()
-                .init_resource::<Chords<GcrControls>>();
+                .init_resource::<AccumulatedMouseMotion>();
             let world = app.world_mut();
             let mut gp = Gamepad::default();
             if pad {
                 gp.analog_mut().set(GamepadAxis::LeftStickY, 0.75);
+                gp.digital_mut().press(RightThumb);
             } else {
+                world.resource_mut::<ButtonInput<KeyCode>>().press(Escape);
                 world.resource_mut::<ButtonInput<KeyCode>>().press(KeyW);
             }
             let id = world.spawn(gp).id();
@@ -1141,10 +1141,6 @@ mod tests {
                     world.resource_mut::<ButtonInput<KeyCode>>().press(key);
                 }
                 for first in [true, false] {
-                    world
-                        .run_system_once(capture_chords::<GcrControls>)
-                        .unwrap();
-                    assert!(!world.resource::<Chords<GcrControls>>().typing());
                     world.run_system_once(gather_input).unwrap();
                     let pending = world.resource::<super::PendingInput>();
                     assert_eq!(pending.restart, first && key == KeyR);
@@ -1195,7 +1191,6 @@ mod tests {
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<AccumulatedMouseMotion>()
-            .init_resource::<crab_world::chord::Chords<crate::controls::GcrControls>>()
             .insert_resource(
                 PilotScript::new(
                     vec![
