@@ -547,6 +547,28 @@ mod tests {
     }
 
     #[test]
+    fn idle_vehicles_leave_the_drop_unchanged() {
+        let mut skeleton = super::test_rig::biped();
+        // The body and feet must hit together for collider order to affect the drop.
+        for point in &mut skeleton.bones.first_mut().unwrap().hull {
+            point.y *= 0.023 / 0.012;
+        }
+        let at = Transform::from_xyz(0.0, 0.01, 0.0);
+        let (mut reference, bones) = skeleton.world(at);
+        let (mut idle, other) = skeleton.world(at);
+        idle.add_plugins(crate::vehicle::VehiclePlugin);
+        for tick in 0..=128 {
+            reference.update();
+            idle.update();
+            assert_eq!(
+                poses(&reference, &bones),
+                poses(&idle, &other),
+                "tick {tick}"
+            );
+        }
+    }
+
+    #[test]
     fn a_dropped_crab_keeps_its_hinges_in_range() {
         let skeleton = Skeleton::from_glb(&glb(Some([-30.0, 10.0]))).unwrap();
         let (app, entities) = settle(&skeleton, 0.05, 192);

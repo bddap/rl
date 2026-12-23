@@ -246,7 +246,9 @@ pub struct VehicleManageSet;
 
 impl Plugin for VehiclePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<VehicleControls>().add_systems(
+        // A resource creates an archetype, which can reorder Rapier's collider insertion.
+        // Let the first boarding create the controls.
+        app.add_systems(
             FixedUpdate,
             (
                 manage_vehicles.in_set(VehicleManageSet),
@@ -254,7 +256,8 @@ impl Plugin for VehiclePlugin {
                 apply_vehicle_forces,
             )
                 .chain()
-                .before(PhysicsSet::SyncBackend),
+                .before(PhysicsSet::SyncBackend)
+                .run_if(resource_exists::<VehicleControls>),
         );
     }
 }
@@ -680,7 +683,7 @@ mod tests {
     /// Board `pilot` into `kind` at `pos` (neutral axes) — the tests' rising edge.
     fn board_at(app: &mut App, pilot: PilotId, kind: VehicleKind, pos: Vec3) {
         app.world_mut()
-            .resource_mut::<VehicleControls>()
+            .get_resource_or_init::<VehicleControls>()
             .0
             .insert(pilot, PilotCommand::new(kind, standing_at(pos)));
     }
@@ -1122,17 +1125,20 @@ mod tests {
         app.add_plugins(VehiclePlugin);
         app.update();
         let vel = Vec3::new(0.4, 0.0, 0.1);
-        app.world_mut().resource_mut::<VehicleControls>().0.insert(
-            P0,
-            PilotCommand::new(
-                VehicleKind::Plane,
-                Boarding {
-                    pos: Vec3::new(3.0, 0.0, -2.0),
-                    yaw: std::f32::consts::FRAC_PI_2,
-                    velocity: vel,
-                },
-            ),
-        );
+        app.world_mut()
+            .get_resource_or_init::<VehicleControls>()
+            .0
+            .insert(
+                P0,
+                PilotCommand::new(
+                    VehicleKind::Plane,
+                    Boarding {
+                        pos: Vec3::new(3.0, 0.0, -2.0),
+                        yaw: std::f32::consts::FRAC_PI_2,
+                        velocity: vel,
+                    },
+                ),
+            );
         app.update();
         let mut q = app.world_mut().query::<(&Transform, &Velocity, &Vehicle)>();
         let (t, v, _) = q.single(app.world()).expect("one craft");

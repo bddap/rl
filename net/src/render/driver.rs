@@ -832,7 +832,9 @@ fn publish_pilot_commands(world: &mut World) {
             })
             .collect()
     };
-    world.resource_mut::<VehicleControls>().0 = entries;
+    if !entries.is_empty() || world.contains_resource::<VehicleControls>() {
+        world.insert_resource(VehicleControls(entries));
+    }
 }
 
 /// (Host) Start the server tick this frame's exchange assembled: capture `prev` and
@@ -1090,6 +1092,15 @@ mod tests {
         install_round(app.world_mut(), client, coord);
         app.init_resource::<crab_world::debug_overlay::SimFrameStats>();
         app
+    }
+
+    #[test]
+    fn walking_alone_does_not_allocate_vehicle_controls() {
+        let mut app = host(0);
+        let world = app.world_mut();
+        advance_frame(world, TICK_DT * 1.01);
+        advance_frame(world, 0.001);
+        assert!(!world.contains_resource::<super::VehicleControls>());
     }
 
     #[test]

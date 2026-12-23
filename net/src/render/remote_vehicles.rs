@@ -99,13 +99,9 @@ pub(super) fn publish_remote_vehicles(
 /// The host's craft poses at `tick`, for the [`VehicleFrame`] broadcast and the host's
 /// own remote-craft view.
 pub(super) fn capture(world: &mut World, tick: u64) -> VehicleFrame {
-    // The pilots' live commands, for the wire's thrust fractions (rl#308).
-    let controls = world
-        .resource::<crab_world::vehicle::VehicleControls>()
-        .0
-        .clone();
-    let mut vehicles: Vec<VehiclePoseWire> = world
-        .query::<(&Transform, &Vehicle)>()
+    let mut query = world.query::<(&Transform, &Vehicle)>();
+    let controls = world.get_resource::<crab_world::vehicle::VehicleControls>();
+    let mut vehicles: Vec<VehiclePoseWire> = query
         .iter(world)
         .map(|(t, v)| VehiclePoseWire {
             pilot: v.pilot.0,
@@ -114,7 +110,7 @@ pub(super) fn capture(world: &mut World, tick: u64) -> VehicleFrame {
             rot: t.rotation.to_array(),
             thrust: VehiclePoseWire::quantize_thrust(
                 controls
-                    .get(&v.pilot)
+                    .and_then(|c| c.0.get(&v.pilot))
                     .map(|c| v.thrust_fraction(c))
                     .unwrap_or(Vec3::ZERO),
             ),
