@@ -32,7 +32,6 @@ pub trait ControlScheme: 'static + Send + Sync {
 
     fn chord_modifier() -> Self::Action;
     fn direction(dir: crate::chord::ChordDir) -> Self::Action;
-    fn command_available(action: Self::Action, ctx: Self::Context) -> bool;
 
     fn contexts() -> &'static [Self::Context];
 
@@ -161,9 +160,6 @@ pub fn legend_for<S: ControlScheme + ?Sized>(
     let header = lines.remove(modifier);
     lines.push(header);
     for entry in S::chords().entries() {
-        if !S::command_available(entry.action, ctx) {
-            continue;
-        }
         let glyphs = entry
             .code
             .iter()

@@ -3,36 +3,7 @@ use crab_world::controls::{Binding, ControlScheme, Glyph, KbBinding, PadBinding}
 
 pub struct GcrControls;
 
-/// GCR's chord table (rl#330) — the ONE list of code → command assignments, where
-/// codes are tuned in play. These commands have no direct bindings — one trigger
-/// route per action, enforced by `assert_scheme_well_formed`. A bare modifier tap
-/// (the empty code) is deliberately unassigned: X is de-overloaded — vehicle
-/// switching is a code per vehicle, not a tap verb (the ↑-family = the sky craft,
-/// ↓↓ = back to the ground). Quit's code is ≥2 taps
-/// longer than every other — one stray tap after any registered code can never end
-/// the round (the chord replacement for the old timed hold-to-quit guard; a couch kid
-/// mashing d-pad stays in the round).
 pub const GCR_CHORDS: ChordRegistry<Action> = ChordRegistry::new(&[
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Left],
-        action: Action::BoardPlane,
-        label: "Enter plane",
-    },
-    ChordEntry {
-        code: &[ChordDir::Up, ChordDir::Right],
-        action: Action::BoardShip,
-        label: "Enter ship",
-    },
-    ChordEntry {
-        code: &[ChordDir::Down, ChordDir::Down],
-        action: Action::ExitVehicle,
-        label: "Exit to foot",
-    },
-    ChordEntry {
-        code: &[ChordDir::Right],
-        action: Action::Restart,
-        label: "Restart round",
-    },
     ChordEntry {
         code: &[ChordDir::Left, ChordDir::Right],
         action: Action::ToggleDebugOverlay,
@@ -117,6 +88,10 @@ pub enum Key {
     ArrowDown,
     Enter,
     F3,
+    Digit1,
+    Digit2,
+    F,
+    R,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -141,6 +116,8 @@ pub enum PadButton {
     RightStick,
     LeftStickClick,
     West,
+    Start,
+    RightStickClick,
     DpadUp,
     DpadDown,
     DpadLeft,
@@ -174,16 +151,6 @@ impl ControlScheme for GcrControls {
         }
     }
 
-    fn command_available(action: Action, ctx: GcrContext) -> bool {
-        use GcrContext::*;
-        match ctx {
-            Menu => false,
-            OnFoot => action != Action::ExitVehicle,
-            Plane => action != Action::BoardPlane,
-            Ship => action != Action::BoardShip,
-        }
-    }
-
     fn contexts() -> &'static [GcrContext] {
         &[
             GcrContext::OnFoot,
@@ -207,24 +174,27 @@ impl ControlScheme for GcrControls {
     }
 
     fn key_glyph(key: Key) -> Glyph {
-        Glyph::Icon(match key {
-            Key::W => "controls/keyboard_w.png",
-            Key::A => "controls/keyboard_a.png",
-            Key::S => "controls/keyboard_s.png",
-            Key::D => "controls/keyboard_d.png",
-            Key::C => return Glyph::Label("C"),
-            Key::Q => return Glyph::Label("Q"),
-            Key::E => return Glyph::Label("E"),
-            Key::V => "controls/keyboard_v.png",
-            Key::Tab => "controls/keyboard_tab.png",
-            Key::Space => "controls/keyboard_space.png",
-            Key::Shift => return Glyph::Label("Shift"),
-            Key::Escape => "controls/keyboard_escape.png",
-            // No key art for these — text chips, like the art-less triggers/bumpers.
-            Key::ArrowUp => return Glyph::Label("Up"),
-            Key::ArrowDown => return Glyph::Label("Down"),
-            Key::F3 => return Glyph::Label("F3"),
-            Key::Enter => return Glyph::Label("Enter"),
+        Glyph::Label(match key {
+            Key::W => return Glyph::Icon("controls/keyboard_w.png"),
+            Key::A => return Glyph::Icon("controls/keyboard_a.png"),
+            Key::S => return Glyph::Icon("controls/keyboard_s.png"),
+            Key::D => return Glyph::Icon("controls/keyboard_d.png"),
+            Key::C => "C",
+            Key::Q => "Q",
+            Key::E => "E",
+            Key::V => return Glyph::Icon("controls/keyboard_v.png"),
+            Key::Tab => return Glyph::Icon("controls/keyboard_tab.png"),
+            Key::Space => return Glyph::Icon("controls/keyboard_space.png"),
+            Key::Shift => "Shift",
+            Key::Escape => return Glyph::Icon("controls/keyboard_escape.png"),
+            Key::ArrowUp => "Up",
+            Key::ArrowDown => "Down",
+            Key::Digit1 => "1",
+            Key::Digit2 => "2",
+            Key::F => "F",
+            Key::R => "R",
+            Key::F3 => "F3",
+            Key::Enter => "Enter",
         })
     }
 
@@ -245,6 +215,8 @@ impl ControlScheme for GcrControls {
             PadButton::DpadDown => Glyph::Label("D-down"),
             PadButton::DpadLeft => Glyph::Label("D-left"),
             PadButton::DpadRight => Glyph::Label("D-right"),
+            PadButton::Start => Glyph::Label("Start"),
+            PadButton::RightStickClick => Glyph::Label("R3"),
             PadButton::West => Glyph::Label("X"),
         }
     }
@@ -270,7 +242,35 @@ pub(crate) fn context_binding(
         .unwrap_or_else(|| panic!("missing {action:?} in {ctx:?}"))
 }
 
-pub const BINDINGS: [Binding<GcrControls>; 33] = [
+pub const BINDINGS: [Binding<GcrControls>; 37] = [
+    Binding {
+        contexts: &[GcrContext::OnFoot, GcrContext::Ship],
+        action: Action::BoardPlane,
+        label: "Enter plane",
+        keyboard: KbBinding::new(&[Key::Digit1], &[]),
+        pad: PadBinding::new(&[PadButton::North]),
+    },
+    Binding {
+        contexts: &[GcrContext::OnFoot, GcrContext::Plane],
+        action: Action::BoardShip,
+        label: "Enter ship",
+        keyboard: KbBinding::new(&[Key::Digit2], &[]),
+        pad: PadBinding::new(&[PadButton::West]),
+    },
+    Binding {
+        contexts: &[GcrContext::Plane, GcrContext::Ship],
+        action: Action::ExitVehicle,
+        label: "Exit to foot",
+        keyboard: KbBinding::new(&[Key::F], &[]),
+        pad: PadBinding::new(&[PadButton::East]),
+    },
+    Binding {
+        contexts: &[GcrContext::OnFoot, GcrContext::Plane, GcrContext::Ship],
+        action: Action::Restart,
+        label: "Restart round",
+        keyboard: KbBinding::new(&[Key::R], &[]),
+        pad: PadBinding::new(&[PadButton::Start]),
+    },
     Binding {
         contexts: &[GcrContext::OnFoot],
         action: Action::MoveForward,
@@ -332,7 +332,7 @@ pub const BINDINGS: [Binding<GcrControls>; 33] = [
         action: Action::Slide,
         label: "Slide while sprinting",
         keyboard: KbBinding::hold(&[Key::C], &[]),
-        pad: PadBinding::hold(&[PadButton::East]),
+        pad: PadBinding::hold(&[PadButton::LeftTrigger]),
     },
     Binding {
         contexts: &[GcrContext::OnFoot],
@@ -486,7 +486,7 @@ pub const BINDINGS: [Binding<GcrControls>; 33] = [
         action: Action::Command,
         label: "and tap in order, then release",
         keyboard: KbBinding::hold(&[], &[MouseInput::Right]),
-        pad: PadBinding::hold(&[PadButton::West]),
+        pad: PadBinding::hold(&[PadButton::RightStickClick]),
     },
     Binding {
         contexts: &[
@@ -538,8 +538,10 @@ mod bevy_glue {
                 Key::Escape => &[KeyCode::Escape],
                 Key::ArrowUp => &[KeyCode::ArrowUp],
                 Key::ArrowDown => &[KeyCode::ArrowDown],
-                // One control to the player, two physical keys — full-size keyboards
-                // confirm with either.
+                Key::Digit1 => &[KeyCode::Digit1],
+                Key::Digit2 => &[KeyCode::Digit2],
+                Key::F => &[KeyCode::KeyF],
+                Key::R => &[KeyCode::KeyR],
                 Key::F3 => &[KeyCode::F3],
                 Key::Enter => &[KeyCode::Enter, KeyCode::NumpadEnter],
             }
@@ -573,6 +575,8 @@ mod bevy_glue {
                 PadButton::DpadDown => Some(GamepadButton::DPadDown),
                 PadButton::DpadLeft => Some(GamepadButton::DPadLeft),
                 PadButton::DpadRight => Some(GamepadButton::DPadRight),
+                PadButton::Start => Some(GamepadButton::Start),
+                PadButton::RightStickClick => Some(GamepadButton::RightThumb),
                 PadButton::West => Some(GamepadButton::West),
                 PadButton::LeftStick | PadButton::RightStick => None,
             }
@@ -655,27 +659,8 @@ mod tests {
     ];
 
     #[test]
-    fn chord_table_carries_every_migrated_command() {
-        GCR_CHORDS.assert_well_formed();
-        // The bare tap is unassigned (X de-overloaded): vehicles are codes, one each.
+    fn round_commands() {
         assert_eq!(GCR_CHORDS.lookup(&[]), None);
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Up, ChordDir::Left]),
-            Some(Action::BoardPlane)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Up, ChordDir::Right]),
-            Some(Action::BoardShip)
-        );
-        assert_eq!(
-            GCR_CHORDS.lookup(&[ChordDir::Down, ChordDir::Down]),
-            Some(Action::ExitVehicle)
-        );
-        // The 1-tap ^ and v are deliberately unassigned (family roots, not verbs).
-        assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Up]), None);
-        assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Down]), None);
-        assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Left]), None);
-        assert_eq!(GCR_CHORDS.lookup(&[ChordDir::Right]), Some(Action::Restart));
         assert_eq!(
             GCR_CHORDS.lookup(&[ChordDir::Left, ChordDir::Right]),
             Some(Action::ToggleDebugOverlay)
@@ -800,15 +785,7 @@ mod tests {
                             .glyphs(device)
                     );
                     assert!(!header.glyphs.is_empty());
-                }
-                for entry in GCR_CHORDS.entries() {
-                    let available = match entry.action {
-                        Action::BoardPlane => matches!(ctx, OnFoot | Ship),
-                        Action::BoardShip => matches!(ctx, OnFoot | Plane),
-                        Action::ExitVehicle => matches!(ctx, Plane | Ship),
-                        _ => ctx != Menu,
-                    };
-                    if available {
+                    for entry in GCR_CHORDS.entries() {
                         let line = lines.next().unwrap();
                         assert_eq!(line.label, entry.label);
                         assert!(line.command && !line.hold);

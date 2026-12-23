@@ -23,14 +23,17 @@ The input times describe the script’s pace. Native audio went to a null output
 Signal tests cover the mix. Audibility during a rescue still needs a listening trial.
 
 * **Solo** — launch `game play`, press Down and Enter, then walk with W.
-  Hold right mouse separately for each of WA, WD, SS, AD, D and WWSSAD.
-  The first hold lasted 1.64 s with a 220 ms key delay and 380 ms pauses.
-  The driver logged plane, ship, foot and a new spawn in that order. Quit exited cleanly.
+  While moving, press 1 to enter the plane or 2 to enter the ship.
+  Press F to exit and R to restart.
+  On a pad use Y, X, B and Start. Release W before using commands.
+  Hold right mouse and tap AD for performance or WWSSAD to quit.
+  On pad hold R3 and tap the same directions on the d-pad. Release
+  the modifier after each sequence.
 * **Pair** — run `game play --host --discover-secs 16` and
   `game play --join --discover-secs 16` in separate windows on the same
-  machine. The two processes agreed on two participants in 2.4 and 3.3 s.
-  Repeat the walk and codes on both. Both logged peers, two cockpit
-  engagements and return to foot. Automatic formation elects a server.
+  machine. Repeat the walk and actions on both. Check for two participants,
+  cockpit engagement in each craft, return to foot and a fresh spawn.
+  Automatic formation elects a server.
   CLI labels alone do not identify the authority.
 * **Goal** — start another solo round and hold left mouse, Shift and W from
   the initial heading for 43 s. The first run logged no decision before restart.
@@ -61,7 +64,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Mouse and stick look | `input::gather_input`, pitch, yaw wrap and pad deadzone tests | Keep immediate camera response for tracking a flyby. |
 | Sprint | Shift or stick click, `sprint_outpaces_walk`, Goal | Keep a sustained way to close distance on foot. |
 | Jump and landing | Space or South, held and tapped peaks, coyote time and buffered landing tests | Keep variable height and forgiving takeoff for uneven ground. |
-| Slide | C or East, `slide_entry_bursts` and `slide_jump` | Keep the single burst because speed has to be earned before another skid. |
+| Slide | C or LT, `slide_entry_bursts` and `slide_jump` | Keep the single burst because speed has to be earned before another skid. |
 | Spawn location and facing | `SpawnFrame`, Solo restart and tile-interior test | Keep seeded placement for repeatable trials across grades. |
 | Extraction | Click or right trigger, Goal, `airborne_walker_cannot_extract` | Rework in **First rescue** because any one grounded arrival currently wins without help. |
 | End of round | `Sim::settle_outcome`, `log_round_edges`, frozen-outcome test | Rework in **Round result** because the two states Ongoing and Extracted cannot explain a failed save. |
@@ -92,7 +95,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Tap notes and resolution | #359, #380, command entry during walking and flight | Cut (retired) because the notes compete with movement cues. |
 | Free play | #369, `ChordCapture`, `long_codes_are_captured_whole` | Cut in **Remove free play** because unbounded phrases tie up the direction keys with no round action. |
 | World audio during commands | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels so command entry preserves speed and gait cues. |
-| Restart, exit and boarding shortcuts | `input::gather_input`, Solo and Pair | Rework in **Direct actions** so all seats can act on the first press. |
+| Restart, exit and boarding shortcuts | `input::gather_input`, Solo and Pair | Keep direct presses so boarding and retry leave steering live. |
 | Quit | `quit_game`, Solo and stray-tap guard test | Rework in **Safe exit** because hiding process exit behind six taps makes it hard to leave deliberately. |
 | Performance overlay | F3 or LR, `debug_overlay`, Solo and ring cap test | Keep the FPS, simulation time and frame graph for diagnosing missed inputs. |
 | Party HUD | #38, Tree finds lobby roster and in-round logs but no Party line | Rework in **Party line** so a runner can tell who is still available after a departure. |

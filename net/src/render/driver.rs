@@ -1093,6 +1093,98 @@ mod tests {
     }
 
     #[test]
+    fn direct_presses_change_seats_and_restart_without_releasing_movement() {
+        use crate::controls::{GcrContext::*, GcrControls};
+        use crate::render::input::gather_input;
+        use GamepadButton::*;
+        use KeyCode::*;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::input::mouse::AccumulatedMouseMotion;
+        use crab_world::chord::{Chords, capture_chords};
+
+        for pad in [false, true] {
+            let mut app = host(0);
+            app.init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<AccumulatedMouseMotion>()
+                .init_resource::<Chords<GcrControls>>();
+            let world = app.world_mut();
+            let mut gp = Gamepad::default();
+            if pad {
+                gp.analog_mut().set(GamepadAxis::LeftStickY, 0.75);
+            } else {
+                world.resource_mut::<ButtonInput<KeyCode>>().press(KeyW);
+            }
+            let id = world.spawn(gp).id();
+            for (key, button, expected) in [
+                (KeyF, East, OnFoot),
+                (Digit1, North, Plane),
+                (Digit1, North, Plane),
+                (KeyR, Start, Plane),
+                (Digit2, West, Ship),
+                (Digit2, West, Ship),
+                (KeyR, Start, Ship),
+                (KeyF, East, OnFoot),
+                (KeyR, Start, OnFoot),
+                (Digit2, West, Ship),
+                (Digit1, North, Plane),
+                (KeyF, East, OnFoot),
+            ] {
+                let switching = world.resource::<super::LocalVehicle>().context() != expected;
+                if pad {
+                    world
+                        .get_mut::<Gamepad>(id)
+                        .unwrap()
+                        .digital_mut()
+                        .press(button);
+                } else {
+                    world.resource_mut::<ButtonInput<KeyCode>>().press(key);
+                }
+                for first in [true, false] {
+                    world
+                        .run_system_once(capture_chords::<GcrControls>)
+                        .unwrap();
+                    assert!(!world.resource::<Chords<GcrControls>>().typing());
+                    world.run_system_once(gather_input).unwrap();
+                    let pending = world.resource::<super::PendingInput>();
+                    assert_eq!(pending.restart, first && key == KeyR);
+                    assert_eq!(pending.vehicle.is_some(), first && switching);
+                    assert!(!pending.slide);
+                    let flight = world.resource::<super::FlightInput>();
+                    let drive = match expected {
+                        OnFoot => pending.forward,
+                        Plane | Ship if pad => flight.left.y,
+                        Plane => flight.rt,
+                        Ship => flight.wasd.y,
+                        Menu => unreachable!(),
+                    };
+                    assert!(drive > 0.);
+                    super::apply_vehicle_request(world);
+                    assert_eq!(world.resource::<super::LocalVehicle>().context(), expected);
+                    super::take_local_control(world);
+                    world.resource_mut::<ButtonInput<KeyCode>>().clear();
+                    world.get_mut::<Gamepad>(id).unwrap().digital_mut().clear();
+                }
+                world.resource_mut::<ButtonInput<KeyCode>>().release(key);
+                world
+                    .get_mut::<Gamepad>(id)
+                    .unwrap()
+                    .digital_mut()
+                    .release(button);
+            }
+            if pad {
+                world
+                    .get_mut::<Gamepad>(id)
+                    .unwrap()
+                    .digital_mut()
+                    .press(LeftTrigger2);
+                world.run_system_once(gather_input).unwrap();
+                assert!(world.resource::<super::PendingInput>().slide);
+            }
+        }
+    }
+
+    #[test]
     fn pilot_requests_specific_craft_and_drives_the_requested_context_immediately() {
         use crate::controls::{Action::*, GcrContext::*};
         use crate::render::{PilotScript, input::gather_input};

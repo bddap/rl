@@ -1,4 +1,4 @@
-//! Chord-code command input (rl#330): hold the chord MODIFIER (pad X / right mouse
+//! Chord-code command input (rl#330): hold the chord MODIFIER (pad R3 / right mouse
 //! button), tap a CODE on the d-pad (pad) or WASD (kb/m), and the command executes when
 //! the modifier is RELEASED. One data-driven registry (code → action) serves every
 //! surface and both devices, so command space is unbounded without spending buttons.

@@ -145,7 +145,11 @@ pub(super) fn gather_input(
         script.advance();
     }
     let executed = |action| {
-        chords.executed(action) || pilot.as_ref().is_some_and(|script| script.executed(action))
+        controls::BINDINGS.iter().any(|row| {
+            row.action == action
+                && row.contexts.contains(&vehicle.context())
+                && row.just_pressed(&keys, &mouse_buttons, &gamepads)
+        }) || pilot.as_ref().is_some_and(|script| script.executed(action))
     };
     if executed(Action::BoardPlane) {
         pending.vehicle = Some(VehicleRequest::Board(VehicleKind::Plane));
@@ -375,8 +379,8 @@ mod tests {
         );
         assert_eq!(glyphs(OnFoot, Pad, "Forward"), [Glyph::Label("D-right")]);
         assert_eq!(
-            glyphs(Ship, Pad, "Enter plane"),
-            [Glyph::Label("D-right"), Glyph::Label("D-left")]
+            glyphs(Ship, Pad, "Perf overlay"),
+            [Glyph::Label("D-left"), Glyph::Label("D-up")]
         );
         assert_eq!(
             glyphs(OnFoot, KeyboardMouse, "Extract"),
