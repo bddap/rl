@@ -16,8 +16,8 @@ use crate::terrain::TerrainGrid;
 /// Crab parts never collide with each other; only the world.
 pub const CRAB_GROUP: Group = Group::GROUP_2;
 
-/// One substep per tick lets the light distal links overshoot their stops.
-pub const SUBSTEPS: usize = 8;
+/// At five substeps the 10 mm drop overshoots a hinge stop.
+pub const SUBSTEPS: usize = 6;
 
 const GROUND_HALF_EXTENT_M: f32 = 50.0;
 
