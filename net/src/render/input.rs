@@ -362,11 +362,87 @@ mod tests {
         }
     }
 
+    fn sample_flight(
+        rows: &[Row],
+        ctx: GcrContext,
+        keys: &[KeyCode],
+        gp: Gamepad,
+        delta: Vec2,
+    ) -> FlightInput {
+        let mut world = World::new();
+        world.spawn(gp);
+        let mut state = SystemState::<Query<&Gamepad>>::new(&mut world);
+        let mut down = ButtonInput::default();
+        for &k in keys {
+            down.press(k);
+        }
+        let mut flight = FlightInput::default();
+        let mut foot = PendingInput::default();
+        dispatch(
+            rows,
+            ctx,
+            &down,
+            &default(),
+            &state.get(&world).unwrap(),
+            delta,
+            0.,
+            false,
+            &mut foot,
+            &mut flight,
+        );
+        assert!(!foot.jump && !foot.slide && !foot.sprint && !foot.action);
+        assert_eq!((foot.forward, foot.strafe), (0., 0.));
+        flight
+    }
+
+    #[test]
+    fn ship_keys_match_pad_axes_and_prompts() {
+        use GamepadButton::*;
+        use KeyCode::*;
+        let lines = legend_for(&BINDINGS, Ship, KeyboardMouse);
+        for (key, button, glyph, label, lift, roll) in [
+            (ShiftLeft, RightTrigger2, "Shift", "Thrust up", 1., 0.),
+            (KeyC, LeftTrigger2, "C", "Thrust down", -1., 0.),
+            (KeyQ, LeftTrigger, "Q", "Roll left", 0., 1.),
+            (KeyE, RightTrigger, "E", "Roll right", 0., -1.),
+        ] {
+            let sample =
+                |ctx, keys: &[KeyCode], gp| sample_flight(&BINDINGS, ctx, keys, gp, Vec2::ZERO);
+            let keys = sample(Ship, &[key], default());
+            let mut pad = Gamepad::default();
+            pad.analog_mut().set(button, 1.);
+            pad.digital_mut().press(button);
+            let actual = flight_control(VehicleKind::Ship, &keys);
+            assert_eq!(
+                actual,
+                flight_control(VehicleKind::Ship, &sample(Ship, &[], pad)),
+                "{key:?}"
+            );
+            assert_eq!(
+                actual,
+                FlightControl::Ship(crate::render::driver::ShipControl {
+                    thrust: Vec3::Y * lift,
+                    roll,
+                    ..default()
+                })
+            );
+            assert_eq!(
+                flight_control(VehicleKind::Plane, &sample(Plane, &[key], default())),
+                FlightControl::Plane(default())
+            );
+            assert_eq!(
+                lines.iter().find(|l| l.label == label).unwrap().glyphs,
+                [Glyph::Label(glyph)]
+            );
+        }
+    }
+
     #[test]
     fn rebind_flight_directions_independently_in_both_cockpits() {
         let mut rows = BINDINGS;
         change(&mut rows, PlaneThrottle).keyboard.keys = &[Key::V];
         change(&mut rows, PlaneRudderLeft).keyboard.keys = &[Key::Shift];
+        change(&mut rows, ShipLower).keyboard.keys = &[Key::W];
         change(&mut rows, ShipForward).keyboard.keys = &[Key::C];
         change(&mut rows, ShipRight).keyboard.keys = &[Key::Enter];
         change(&mut rows, ShipLift).pad.buttons = &[PadButton::LeftTrigger];
@@ -405,32 +481,7 @@ mod tests {
                 .iter()
                 .any(|l| l.label == "Pitch / roll")
         );
-        let sample = |ctx, keys: &[KeyCode], gp: Gamepad, delta| {
-            let mut world = World::new();
-            world.spawn(gp);
-            let mut state = SystemState::<Query<&Gamepad>>::new(&mut world);
-            let mut down = ButtonInput::default();
-            for &k in keys {
-                down.press(k);
-            }
-            let mut flight = FlightInput::default();
-            let mut foot = PendingInput::default();
-            dispatch(
-                &rows,
-                ctx,
-                &down,
-                &default(),
-                &state.get(&world).unwrap(),
-                delta,
-                0.,
-                false,
-                &mut foot,
-                &mut flight,
-            );
-            assert!(!foot.slide && !foot.sprint && !foot.action);
-            assert_eq!(foot.forward, 0.);
-            flight
-        };
+        let sample = |ctx, keys: &[KeyCode], gp, delta| sample_flight(&rows, ctx, keys, gp, delta);
         let mut pad = Gamepad::default();
         pad.analog_mut().set(GamepadButton::LeftTrigger2, 0.625);
         pad.digital_mut().press(GamepadButton::RightTrigger);
