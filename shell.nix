@@ -48,6 +48,7 @@ pkgs.mkShell {
     # UNWRAPPED clang (the nix-wrapped one emits x86 objects) — see the env below.
     lld
     wasm-bindgen-cli
+    esbuild
   ];
 
   CC_wasm32_unknown_unknown = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
