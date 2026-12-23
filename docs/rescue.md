@@ -1,0 +1,137 @@
+# The last line across the cut
+
+Get a stranded runner into a cliff shelter before the tide covers its landing.
+The plane can deliver a line to the shelter winch. It cannot fit through the
+door. Sally hunts movement at the landing. The runner can give the pilot a
+safe approach by making a racket on the wrong side of the path.
+
+This is the design for #448 and #452. Only the approach has been played in
+the game. The encounter, signals, shelter and clock are proposals.
+
+## What happened on the hill
+
+At `c696791`, build with `cargo build --release -p game` in the project shell
+after `bash scripts/fetch-ambience.sh`. Use fresh control discovery files.
+Record from just before movement. Times below are recording seconds.
+These are scripted first-person trials on random hills with software rendering.
+The second pair logged late input on 22 of 30 ticks in one window. Use the
+order of events here. Measure reaction budgets again at real time.
+
+* **Two windows.** Run `game play --host --discover-secs 16` and
+  `game play --join --discover-secs 16`. Both agreed on two players in
+  2.8 and 2.5 seconds respectively. Sprint forward with the action held
+  at 01. In the other window hold right mouse at 03, tap W then A and
+  release the mouse. Throttle with W at 07, steer right at 11. Stop the
+  runner at 12 for two seconds to wait for the turn. At 07–09 a dark ring
+  covers the pilot's view. Two tones give way to engine noise on the mixed
+  track. At 11–15 the pilot sees the moon and a green sliver while the runner
+  still faces a bank. Nothing tells the runner when to move again.
+* **Alone.** Use `game play`, Down, Enter and the same Shift + W + left
+  mouse approach on seed `0xc1e53ee51ea7b370`. At 43–55 footsteps and
+  chirps accompany a thin green light growing between grass clumps.
+  No result in 68 seconds. There is a direction but no decision about a
+  partner. This short run says nothing about whether the goal is reachable.
+* **Reverse the window assignments.** Both peers agreed in 2.8 seconds.
+  A first attempt produced no cockpit transition. Hold each letter for
+  0.75 seconds on the repeat. Throttle at 08, rudder left at 10. Sidestep
+  and jump at 11 to clear the expected pass, resume at 12 and jump at 16.
+  These are planned responses. At 09 the pilot sees a blue capsule.
+  Around 11 the ground view goes gray, then a bright little plane appears
+  at 11.5. At 13 a green post slips past the pilot. Separate soundtracks
+  at 09–14 reveal a loud engine in the plane and insects and intermittent
+  steps on foot. The runner cannot rely on hearing the engine.
+
+An independent review challenged the instant flyby. Even with both views,
+the first pass was hard to identify. On the repeat a fresh viewer could see
+the capsule but could not identify a person or a pickup. A catch that
+requires both players at the crossing would punish guessing.
+Keep the thrill of catching on arrival and give a late runner a visible line
+to chase. The pilot must see the approach before the ally disappears below
+the nose. The runner needs warning before the view fills with the plane.
+
+## One pass, two chances to save someone
+
+1. **Scout.** Show the tide climbing the landing posts. Put a tall, forked
+   gate on the near lip and a winch on the far wall. The pilot chooses an
+   approach and lines up the two posts. Show an inbound chevron on both
+   views when the predicted path intersects the gate. Sound two quick
+   knocks on both ends. Clear the signal on a turn away.
+2. **Divert.** On foot, press once at the side bank to start a rattling
+   decoy. Leave before Sally reaches it. Early buys room to move but
+   risks her return during the pass. Late can save a wavering pilot at
+   the cost of a shorter sprint. Show her actual turn and light the clear
+   lane only when her limbs clear it. If she stays put, wave off.
+3. **Deliver.** The pilot chooses to skim through the opening and press
+   once to drop the line, or climb out for another pass. A high release
+   misses the guide. A low pass into a claw risks losing the plane.
+   Test the swept release against the visible guide, including both edges
+   and a fast crossing between ticks. A hit snaps a bright line taut to
+   the winch with a rising whistle on both ends. A miss clatters and
+   marks the miss side. Keep steering live through both actions.
+4. **Escape.** A grounded runner in the marked loop catches automatically
+   while the line is live. Reel the runner across, show the door close and
+   end together. A late runner sees the lit length shrink toward the post.
+   After a miss, try the next pass if there is time. A fatal strike on the
+   runner or delivering plane, or a submerged landing, ends the round.
+   Show the cause to everyone. Retry the same hill immediately with fresh
+   equipment and offer to exchange jobs. On a win show who drew Sally,
+   delivered and escaped, then offer another route or a rematch.
+
+Keep the rig dimensions. Sally’s 53 mm shell spans about one 51 mm runner height
+before counting the legs. Make the landing narrow enough for her actual
+reach to matter. Measure the turn from the trained walker targeting the
+decoy and the return toward the landing. Use true contacts for strikes.
+A sound starting cannot certify safety. Never enlarge the picture to sell
+a hit. Prove both crossings on the chosen grades before setting the tide.
+
+With zero remotes, sound the same decoy, board, drop, slow down and exit
+on the near side, then run into the loop. Use the same server, momentum,
+timers and win condition with any number of players. A pair can overlap
+the sprint and pass. A lone player has to plan the exit before committing.
+Size the runout and line lifetime from the measured solo landing and return,
+including a margin for correction. If one body cannot do it, move the guide
+or extend the common window. A ship can scout but cannot deliver the line.
+
+## Play the fork on paper
+
+Use eight beats and a pawn per player at the bank. Each beat choose one
+move per pawn together. Wait anywhere, sound the shared single-use decoy
+at the bank, board there, run bank → path → pad one edge, exit from air
+to path, or drop from air. The plane crosses on beats 3 and 6 only.
+Resolve movement and decoy first. Sally leaves through the fourth beat
+after the sound, then returns. A drop at a crossing while she guards it loses the plane.
+Otherwise a valid drop enables a catch. Check for a catch on the pad,
+then lose any exposed runner there if Sally is back. Tide ends beat 8.
+Try a hook valid only on the drop beat and a line valid for two extra beats.
+These are ordering assumptions. Assume perfect aim, gait and braking.
+
+| Moves by beat | Hook | Line |
+| --- | --- | --- |
+| Sound + board, run, run + drop | Save 3 | Save 3 |
+| Sound + board, wait, run + drop, run | Caught 6 | Save 4 |
+| Board alone, runner moves on 2 and 3, drop on 3 without sound | Strike 3 | Strike 3 |
+| First row with drop delayed to 4 | Caught 6 | Caught 6 |
+| Reset and restore drop on 3 | Save 3 | Save 3 |
+| Board on 2, skip first pass, sound on 4, run twice and drop on 6 | Save 6 | Save 6 |
+| Alone, sound, board, drop, exit, run on successive beats from 1 | Caught 6 | Save 5 |
+| Alone, sound on 1, board on 2, wave off on 3 and drop on 6 | Strike 6 | Strike 6 |
+| Both wait | Tide 8 | Tide 8 |
+
+The hook rewards exact agreement but strands even a perfect lone pilot.
+The line preserves the dangerous approach and lets a second decision fix
+a small timing error. A whole missed pass still hurts.
+After spending the decoy, a lone pilot may have to abandon the approach
+and retry the hill. Waiting to sound it lets a pair take the later pass. Teach this on a
+straight approach with room for two passes, then bend the next approach
+behind a ridge so the runner must signal before the pilot sees the pad.
+Let a later optional second rescue cost the remaining pass and change
+the ending. Keep the first win complete on its own.
+
+**Prediction.** After a visible miss, at least three of five new pairs
+will change the lure timing or flight path without coaching and save the
+runner on the next same-hill attempt. Swap roles and ask each to predict
+where the other loses sight. Record both choices, miss side and result.
+If they repeat the same inputs or cannot say why they missed, fix the
+warning or sight line before tightening the tide. Test with sound muted
+and with the engine loud. After a solo wave-off, verify a fresh decoy on
+retry and a successful return on foot. Neither waiting nor overflight alone should ever win.
