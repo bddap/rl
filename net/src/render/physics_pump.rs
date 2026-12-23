@@ -70,13 +70,15 @@ mod tests {
         pump_fixed_step(world);
 
         assert!(
-            matches!(world.resource::<TimestepMode>(), TimestepMode::Fixed { dt, substeps: 6 } if *dt == PHYSICS_DT)
+            matches!(world.resource::<TimestepMode>(), TimestepMode::Fixed { dt, substeps: 2 } if *dt == PHYSICS_DT)
         );
         let params = &world
             .query::<&RapierContextSimulation>()
             .single(world)
             .unwrap()
             .integration_parameters;
+        assert_eq!(params.num_solver_iterations, 1);
+        assert_eq!(params.num_internal_pgs_iterations, 12);
         assert!(params.friction_in_bias_pass);
         assert_eq!(params.contact_softness.natural_frequency, 240.0);
         assert_eq!(params.static_contact_softness.natural_frequency, 240.0);

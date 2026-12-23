@@ -16,8 +16,7 @@ use crate::terrain::TerrainGrid;
 /// Crab parts never collide with each other; only the world.
 pub const CRAB_GROUP: Group = Group::GROUP_2;
 
-/// At five substeps the 10 mm drop overshoots a hinge stop.
-pub const SUBSTEPS: usize = 6;
+pub const SUBSTEPS: usize = 2;
 
 const GROUND_HALF_EXTENT_M: f32 = 50.0;
 
@@ -36,25 +35,29 @@ pub struct SallyBone;
 /// from the biased pass's velocities: each substep the servo-loaded feet slid
 /// frictionless while their penetration was pushed out, and a crab holding its rest
 /// pose crept 4 cm in 9 s.
-pub(crate) fn stiffen_contacts(mut contexts: Query<&mut RapierContextSimulation>) {
+pub(crate) fn configure_solver(mut contexts: Query<&mut RapierContextSimulation>) {
     for mut context in &mut contexts {
         let params = &mut context.integration_parameters;
+        // Each solver iteration rebuilds the whole multibody mass matrix. PGS passes reuse it.
+        params.num_solver_iterations = 1;
+        params.num_internal_pgs_iterations = 12;
         params.friction_in_bias_pass = true;
         params.contact_softness.natural_frequency = CONTACT_HZ;
         params.static_contact_softness.natural_frequency = CONTACT_HZ;
     }
 }
 
-/// rapier gives every free angular joint axis 0.1 N·m·s/rad of damping whatever the
-/// bodies' size; on gram-scale legs that freezes the joints, so Sally's are undamped.
-pub(crate) fn undamp_hinges(
+/// Rapier's default damping freezes the gram-scale links. Without damping they overshoot their stops.
+pub(crate) fn damp_hinges(
     added: Query<&RapierMultibodyJointHandle, (Added<RapierMultibodyJointHandle>, With<SallyBone>)>,
     mut joints: Query<&mut RapierContextJoints>,
 ) {
     for handle in &added {
         for mut set in &mut joints {
             if let Some((multibody, _)) = set.multibody_joints.get_mut(handle.0) {
-                multibody.damping_mut().fill(0.0);
+                let (base, hinges) = multibody.damping_mut().as_mut_slice().split_at_mut(6);
+                base.fill(0.0);
+                hinges.fill(0.0001);
             }
         }
     }
@@ -544,6 +547,20 @@ mod tests {
         {
             assert!(angle.abs() < 0.02, "{angle}");
         }
+    }
+
+    #[test]
+    fn only_the_hinges_have_passive_damping() {
+        let (mut app, bones) = test_rig::biped().world(Transform::IDENTITY);
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let handle = world.get::<RapierMultibodyJointHandle>(bones[1]).unwrap().0;
+        let joints = world.query::<&RapierContextJoints>().single(world).unwrap();
+        let (body, _) = joints.multibody_joints.get(handle).unwrap();
+        let (base, hinges) = body.damping().as_slice().split_at(6);
+        assert_eq!(base, [0.0; 6]);
+        assert_eq!(hinges, [0.0001; 4]);
     }
 
     #[test]

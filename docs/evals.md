@@ -52,8 +52,11 @@ commands the servos and nothing else.
 - **Observation.** Each tick the policy sees every bone's world pose and velocity,
   every hinge angle and filtered target, the tick, the task, and the horizontal
   direction the crab's left side faced at spawn.
-- **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per simulated second with six physics
-  substeps each. At one substep the gram-scale links pass through their joint limits.
+- **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per simulated second.
+  Each tick has two physics substeps. Each substep builds the multibody mass
+  matrix once and reuses it for 12 projected Gauss–Seidel passes. The hinges have
+  passive damping of 0.0001 N·m·s/rad to keep the light links within their stops.
+  The floating base has no damping.
   Contacts carry friction in every solver pass, so a servo-loaded foot cannot slide
   while the solver pushes it out of the ground. They spring at 240 Hz, so a foot a
   servo presses down stays on the floor. At rapier's defaults a crab holding its rest
@@ -118,13 +121,14 @@ the range across seeds.
 
 | task | zero | random |
 |---|---|---|
-| `stand` | 1.0 | 0.990 (0.974 to 0.997) |
-| `walk_left` | 2.87 × 10⁻⁶ m s⁻¹ | 0.00194 m s⁻¹ (−0.00525 to 0.00820) |
-| `walk_right` | −2.87 × 10⁻⁶ m s⁻¹ | −0.00194 m s⁻¹ (−0.00820 to 0.00525) |
+| `stand` | 1.0 | 0.872 (0 to 1) |
+| `walk_left` | −1.56 × 10⁻⁷ m s⁻¹ | −0.00185 m s⁻¹ (−0.01282 to 0.00579) |
+| `walk_right` | 1.56 × 10⁻⁷ m s⁻¹ | 0.00185 m s⁻¹ (−0.00579 to 0.01282) |
 | `righting` | 0 | 0 (0 to 0) |
 
-Holding the bought posture stands, with the carapace origin at 22 mm against the
-animal's 44 mm walking height. Random stood for at least 97% of the scoring window in all eight trials.
+Holding the bought posture stands, with the carapace origin at 27 mm against the
+animal's 44 mm walking height. Across eight trials, random stood for 0–100%
+of the scoring window.
 Neither baseline walks on command. Each pair of walk scores is equal and opposite
 because neither policy reads the task. Neither rights itself in 10 s.
 

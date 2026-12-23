@@ -30,10 +30,10 @@ impl bevy::app::Plugin for WorldPhysicsPlugin {
             substeps: crate::sally::SUBSTEPS,
         })
         .add_plugins(RapierPhysicsPlugin::<NoUserData>::default().in_fixed_schedule())
-        .add_systems(PostStartup, crate::sally::stiffen_contacts)
+        .add_systems(PostStartup, crate::sally::configure_solver)
         .add_systems(
             FixedUpdate,
-            crate::sally::undamp_hinges
+            crate::sally::damp_hinges
                 .after(PhysicsSet::SyncBackend)
                 .before(PhysicsSet::StepSimulation),
         );
