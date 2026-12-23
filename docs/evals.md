@@ -52,8 +52,8 @@ commands the servos and nothing else.
 - **Observation.** Each tick the policy sees every bone's world pose and velocity,
   every hinge angle and filtered target, the tick, the task, and the horizontal
   direction the crab's left side faced at spawn.
-- **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per second with 16 physics
-  substeps each: at one substep the gram-scale links pass through their joint limits.
+- **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per second with eight physics
+  substeps each. At one substep the gram-scale links pass through their joint limits.
   Contacts carry friction in every solver pass, so a servo-loaded foot cannot slide
   while the solver pushes it out of the ground. They spring at 240 Hz, so a foot a
   servo presses down stays on the floor. At rapier's defaults a crab holding its rest
@@ -109,20 +109,21 @@ one episode per seed, 0 to 7 by default.
 
 ## Baselines
 
-Fitness figures from before the shared servo filter (#443) are not comparable
-with scores from this harness. Re-score policies together for comparisons.
+Compare policies on the same rig with the same solver settings and shared
+servo filter (#443). Changing the substep count changes scores even at the
+same tick rate. Re-score the controls alongside each candidate.
 
 Scored on the rig from the purchased mesh. Random is the mean over seeds 0 to 7, with
 the range across seeds.
 
 | task | zero | random |
 |---|---|---|
-| `stand` | 1.0 | 0.855 (0 to 1) |
-| `walk_left` | 1.08 × 10⁻⁶ m s⁻¹ | 0.00024 m s⁻¹ (−0.01053 to 0.00795) |
-| `walk_right` | −1.08 × 10⁻⁶ m s⁻¹ | −0.00024 m s⁻¹ (−0.00795 to 0.01053) |
+| `stand` | 1.0 | 0.900 (0.221 to 1) |
+| `walk_left` | 1.53 × 10⁻⁶ m s⁻¹ | 0.00039 m s⁻¹ (−0.00834 to 0.00845) |
+| `walk_right` | −1.53 × 10⁻⁶ m s⁻¹ | −0.00039 m s⁻¹ (−0.00845 to 0.00834) |
 | `righting` | 0 | 0 (0 to 0) |
 
-Holding the bought posture stands, with the carapace origin at 25 mm against the
+Holding the bought posture stands, with the carapace origin at 23 mm against the
 animal's 44 mm walking height. Even random can stand for the full scoring window.
 Neither baseline walks on command. Each pair of walk scores is equal and opposite
 because neither policy reads the task. Neither rights itself in 10 s.

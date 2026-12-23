@@ -20,16 +20,17 @@ path.
   (Martinez et al. 1998, Table 1), and the legs alternate. In decapods the walking
   rhythm comes from pattern generators in the thoracic ganglia (Chrachri & Clarac
   1990), shaped by sensory feedback from the legs (Büschges 2005).
-- **Simulation is the scarce resource.** The 61-body multibody at 16 substeps costs
-  about 6 CPU-seconds per simulated second on a core of its own, so a day on 16
-  threads is about 10⁷ ticks of 1/64 s. The design has to find a gait in that many.
+- **Simulation is the scarce resource.** At eight substeps per tick the 61-body
+  multibody takes about 4.6 CPU-seconds per simulated second across the four
+  zero-policy evals under load. At 64 ticks per second, 16 fully occupied threads
+  can simulate about 19 million ticks per day before search overhead.
 - **The legs take turns.** A leg that stays on the ground while the body travels is
   dragged. A policy whose legs all swung in phase kept its trailing legs down for 96
   to 98% of a walk, slid them 0.27 to 0.29 m in 8 s, the distance the body covered,
   and swept its feet 15 to 33 mm a stride where they reach 50 to 71 mm. None of
   three searches of such policies passed 0.036 m s⁻¹.
 
-These measurements, and the others below, are recorded in rl#440 and rl#442.
+See #451 for the #439 simulation timings and #440 and #442 for the gait experiments.
 
 ## Inputs and outputs
 

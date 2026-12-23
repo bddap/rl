@@ -17,9 +17,8 @@ use crate::terrain::TerrainGrid;
 /// Crab parts never collide with each other; only the world.
 pub const CRAB_GROUP: Group = Group::GROUP_2;
 
-/// Physics substeps per world tick wherever Sally is simulated: at the world's one,
-/// the gram-scale links chatter past their limits by up to 20°; at 16 they do not.
-pub const SUBSTEPS: usize = 16;
+/// One substep per tick lets the light distal links overshoot their stops by up to 20°.
+pub const SUBSTEPS: usize = 8;
 
 const GROUND_HALF_EXTENT_M: f32 = 50.0;
 
