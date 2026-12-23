@@ -1,3 +1,7 @@
+mod assets {
+    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+}
+
 pub mod controls;
 pub mod formation;
 pub mod net_loop;

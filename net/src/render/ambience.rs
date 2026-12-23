@@ -29,6 +29,7 @@ use bevy::prelude::*;
 
 use super::audio::{AtomicF32, SAMPLE_RATE, WIND_MASTER};
 use super::driver::{GameState, LocalVehicle, RenderClock};
+use crate::assets;
 use crab_world::sky::smoothstep;
 use crab_world::terrain::{Terrain, biome};
 use crab_world::vehicle::VehicleKind;
@@ -188,56 +189,56 @@ const GAIT_GLIDE_S: f32 = 0.06;
 /// the mixer's ±1 clamp except on vanishing coincident-peak alignments.
 const LAYERS: [LayerDef; 9] = [
     LayerDef {
-        file: "ambience/grassland-birds.wav",
+        file: assets::GRASSLAND_BIRDS,
         level: 0.35 * WIND_MASTER,
         gain: grass_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/crickets.wav",
+        file: assets::CRICKETS,
         level: 0.5 * WIND_MASTER,
         gain: grass_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/valley-frogs.wav",
+        file: assets::VALLEY_FROGS,
         level: 0.45 * WIND_MASTER,
         gain: valley_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/grass-rustle.wav",
+        file: assets::GRASS_RUSTLE,
         level: 0.3 * WIND_MASTER,
         gain: grass_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/mountain-birds.wav",
+        file: assets::MOUNTAIN_BIRDS,
         level: 0.3 * WIND_MASTER,
         gain: mountain_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/footsteps.wav",
+        file: assets::FOOTSTEPS,
         level: 0.7,
         gain: footsteps,
         glide_tau_s: GAIT_GLIDE_S,
         seal: Seal::Splice,
     },
     LayerDef {
-        file: "ambience/grass-swish.wav",
+        file: assets::GRASS_SWISH,
         level: 0.35,
         gain: grass_swish,
         glide_tau_s: GAIT_GLIDE_S,
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/plane-engine.wav",
+        file: assets::PLANE_ENGINE,
         // ~3 dB under the ship thruster (rl#402): the prop buzz read as too much
         // over a whole flight; the ship's hum never drew the same complaint.
         level: 0.8,
@@ -246,7 +247,7 @@ const LAYERS: [LayerDef; 9] = [
         seal: Seal::Blend,
     },
     LayerDef {
-        file: "ambience/ship-thruster.wav",
+        file: assets::SHIP_THRUSTER,
         level: 1.15,
         gain: ship_thruster,
         glide_tau_s: BED_GLIDE_S,
@@ -559,6 +560,16 @@ impl bevy::audio::Source for AmbienceStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn required_assets_match_runtime_loads() {
+        let mut loaded = crab_world::controls::icon_asset_paths::<crate::controls::GcrControls>();
+        loaded.extend(LAYERS.iter().map(|layer| layer.file));
+        loaded.sort_unstable();
+        let mut required: Vec<_> = include_str!("../../required-assets.txt").lines().collect();
+        required.sort_unstable();
+        assert_eq!(loaded, required);
+    }
 
     #[test]
     fn grass_bed_follows_context() {

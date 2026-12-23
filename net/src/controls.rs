@@ -1,3 +1,4 @@
+use crate::assets;
 use crab_world::controls::{Binding, ControlScheme, Glyph, KbBinding, PadBinding};
 
 pub struct GcrControls;
@@ -142,16 +143,16 @@ impl ControlScheme for GcrControls {
 
     fn key_glyph(key: Key) -> Glyph {
         Glyph::Label(match key {
-            Key::W => return Glyph::Icon("controls/keyboard_w.png"),
-            Key::A => return Glyph::Icon("controls/keyboard_a.png"),
-            Key::S => return Glyph::Icon("controls/keyboard_s.png"),
-            Key::D => return Glyph::Icon("controls/keyboard_d.png"),
+            Key::W => return Glyph::Icon(assets::KEYBOARD_W),
+            Key::A => return Glyph::Icon(assets::KEYBOARD_A),
+            Key::S => return Glyph::Icon(assets::KEYBOARD_S),
+            Key::D => return Glyph::Icon(assets::KEYBOARD_D),
             Key::C => "C",
             Key::Q => "Q",
             Key::E => "E",
-            Key::V => return Glyph::Icon("controls/keyboard_v.png"),
-            Key::Tab => return Glyph::Icon("controls/keyboard_tab.png"),
-            Key::Space => return Glyph::Icon("controls/keyboard_space.png"),
+            Key::V => "V",
+            Key::Tab => return Glyph::Icon(assets::KEYBOARD_TAB),
+            Key::Space => return Glyph::Icon(assets::KEYBOARD_SPACE),
             Key::Shift => "Shift",
             Key::Escape => "Esc",
             Key::ArrowUp => "Up",
@@ -167,17 +168,17 @@ impl ControlScheme for GcrControls {
 
     fn pad_glyph(pad: PadButton) -> Glyph {
         match pad {
-            PadButton::South => Glyph::Icon("controls/xbox_button_a.png"),
-            PadButton::East => Glyph::Icon("controls/xbox_button_b.png"),
-            PadButton::North => Glyph::Icon("controls/xbox_button_y.png"),
-            PadButton::RightTrigger => Glyph::Icon("controls/xbox_rt.png"),
+            PadButton::South => Glyph::Icon(assets::XBOX_BUTTON_A),
+            PadButton::East => Glyph::Icon(assets::XBOX_BUTTON_B),
+            PadButton::North => Glyph::Icon(assets::XBOX_BUTTON_Y),
+            PadButton::RightTrigger => Glyph::Icon(assets::XBOX_RT),
             PadButton::LeftTrigger => Glyph::Label("LT"),
             PadButton::LeftBumper => Glyph::Label("LB"),
             PadButton::RightBumper => Glyph::Label("RB"),
-            PadButton::Back => Glyph::Icon("controls/xbox_button_view.png"),
+            PadButton::Back => Glyph::Icon(assets::XBOX_BUTTON_VIEW),
             PadButton::LeftStickClick => Glyph::Label("L3"),
-            PadButton::LeftStick => Glyph::Icon("controls/xbox_stick_l.png"),
-            PadButton::RightStick => Glyph::Icon("controls/xbox_stick_r.png"),
+            PadButton::LeftStick => Glyph::Icon(assets::XBOX_STICK_L),
+            PadButton::RightStick => Glyph::Icon(assets::XBOX_STICK_R),
             PadButton::DpadUp => Glyph::Label("D-up"),
             PadButton::DpadDown => Glyph::Label("D-down"),
             PadButton::DpadLeft => Glyph::Label("D-left"),
@@ -191,8 +192,8 @@ impl ControlScheme for GcrControls {
     fn mouse_glyph(mouse: MouseInput) -> Glyph {
         Glyph::Icon(match mouse {
             MouseInput::Middle => return Glyph::Label("MMB"),
-            MouseInput::Motion => "controls/mouse_move.png",
-            MouseInput::Left => "controls/mouse_left.png",
+            MouseInput::Motion => assets::MOUSE_MOVE,
+            MouseInput::Left => assets::MOUSE_LEFT,
         })
     }
 }

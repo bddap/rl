@@ -50,20 +50,15 @@ build() {
   "
 }
 
-# The pieces of the tree a playable bundle cannot lack (rl#375: a partial tree must
-# refuse loudly at packaging, never ship and degrade). The game's own boot chokepoint
-# stays the authority; this is the packaging-time mirror that fails minutes earlier.
 require_tree() {
-  local missing=0
-  ls "$ASSETS_DIR"/ambience/*.wav >/dev/null 2>&1 || { echo "no ambience beds under $ASSETS_DIR/ambience/" >&2; missing=1; }
-  ls "$ASSETS_DIR"/controls/*.png >/dev/null 2>&1 || { echo "no control glyphs under $ASSETS_DIR/controls/" >&2; missing=1; }
-  [ "$missing" = 0 ] || {
-    echo "asset tree at $ASSETS_DIR is incomplete (set BEVY_ASSET_ROOT; fetch via scripts/fetch-ambience.sh)" >&2
+  bash ../scripts/require-assets.sh "$ASSETS_DIR" || {
+    echo "check BEVY_ASSET_ROOT and fetch beds via scripts/fetch-ambience.sh" >&2
     exit 1
   }
 }
 
 dist() {
+  require_tree
   build
   require_tree
   rm -rf "$DIST"

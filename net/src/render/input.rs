@@ -361,7 +361,7 @@ mod tests {
         for ctx in [Menu, OnFoot, Plane, Ship] {
             assert_eq!(
                 glyphs(ctx, KeyboardMouse, "Tap for performance"),
-                [Glyph::Icon("controls/keyboard_v.png")]
+                [Glyph::Label("V")]
             );
             assert_eq!(glyphs(ctx, KeyboardMouse, "Controls"), [Glyph::Label("C")]);
         }
@@ -522,12 +522,7 @@ mod tests {
         change(&mut rows, PlaneAttitude).pad.buttons = &[PadButton::RightStick];
         change(&mut rows, PlaneAttitude).keyboard.mouse = &[];
         for (ctx, device, label, glyph) in [
-            (
-                Plane,
-                KeyboardMouse,
-                "Throttle",
-                Glyph::Icon("controls/keyboard_v.png"),
-            ),
+            (Plane, KeyboardMouse, "Throttle", Glyph::Label("V")),
             (Plane, KeyboardMouse, "Rudder left", Glyph::Label("Shift")),
             (
                 Plane,

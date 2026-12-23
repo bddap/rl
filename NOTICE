@@ -20,8 +20,10 @@ Ambient soundscape beds (crab-world/assets/ambience/*.wav)
 ----------------------------------------------------------
 CC0 (public domain) field recordings, fetched from the bddap-bot/rl-assets release
 `ambience-v3` by scripts/fetch-ambience.sh — not committed here only because of
-their size; when absent the ambience layers stay silent (non-fatal). Converted to
-16-bit mono 44.1 kHz WAV; otherwise unmodified. Sources (all published under
+their size. A missing or unreadable bed stops the game by default. For development,
+RL_ALLOW_MISSING_ASSETS=1 logs a warning and leaves the affected layer silent.
+Web packaging always requires all beds. Converted to 16-bit mono 44.1 kHz WAV,
+otherwise unmodified. Sources (all published under
 Creative Commons 0 on their Freesound pages):
 
 - grassland-birds.wav — "Springtime birdsong with soft wind ambiance" by

@@ -155,9 +155,9 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Frame metrics | `frametime`, one-second flush, percentile and backpressure tests | Keep bounded snapshots to compare frame pacing without blocking play. |
 | Optional telemetry | `otel::init`, export filter test and CLI help | Keep opt-in logs and metrics for diagnosing a remote session without requiring a collector to play. |
 | Native assets | `native_asset_root`, strict-policy and missing-glyph tests, Solo | Keep a relocatable root with explicit development opt-out so release omissions fail loudly. |
-| Control artwork | `GcrControls` glyph lookup, 18 PNGs and chip tests | Keep the licensed icons and text fallbacks for device changes. |
+| Control artwork | `GcrControls` glyph lookup, 15 PNGs and chip tests | Keep the licensed icons and text fallbacks for device changes. |
 | Sound preparation | `scripts/fetch-ambience.sh`, nine WAVs fetched, format rejection test | Keep reproducible CC0 sources and a checked mono decoder. |
-| Bundle validation | `game-web/run.sh require_tree`, all glyphs and eight of nine beds passed, then native boot with the same assets aborted on missing `footsteps.wav` | Rework in **Asset contract** because a partial package passes this check and fails at runtime. |
+| Bundle validation | `net/required-assets.txt`, checked against control bindings and audio layers | Keep one list for fetching, web preflight and runtime loads so a partial install fails before packaging. |
 | Asset pack | `pack-assets`, deterministic ordering, duplicate and corrupt pack tests | Keep one checked download for predictable boot on slow connections. |
 | Browser loading | `game-web/index.html` → `boot`, Web | Keep progress and in-memory preload so a long fetch is visible before the first frame. |
 | Canvas focus and audio unlock | `game-web/verify.mjs`, Web | Keep gesture handling so Tab and right click reach play and the first click can start audio. |
@@ -167,11 +167,10 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Distribution and smoke check | `game-web/run.sh`, `server.mjs`, Web | Keep local distribution and hosted verification to catch bundle and startup regressions. |
 | Build and test coverage | `shell.nix`, `test-map.json`, Tests and [iteration baseline](iteration.md) | Rework in **Shorten gameplay rebuilds** because a small flight edit still rebuilds the game dependency chain. |
 
-**Package check** — copy the glyphs and all the beds except `footsteps.wav`
-to a scratch asset root. Set `ASSETS_DIR` to its assets directory and run
-the `require_tree` function from `game-web/run.sh` in isolation (exit 0).
-Launch `game play` with `BEVY_ASSET_ROOT` pointing to that root and the
-default strict policy (exit 134). Restore the complete set for play.
+**Package check** — run `bash scripts/test-assets.sh` to omit each required
+file in turn and verify that web packaging refuses the incomplete tree.
+Run `bash scripts/fetch-ambience.sh` to repair missing beds even if the
+release tag is current.
 
 **Web** — `bash game-web/run.sh verify` passed in 966 s with a fresh web
 target and fetched beds. The web release build took 877 s under concurrent

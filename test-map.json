@@ -32,23 +32,27 @@
     },
     {
       "paths": [
-        "scripts/**"
-      ],
-      "tests": [],
-      "why": "operator tooling (terrain bake, asset fetch) — exercised by use, no offline harness"
-    },
-    {
-      "paths": [
+        "scripts/fetch-ambience.sh",
+        "scripts/require-assets.sh",
+        "scripts/test-assets.sh",
         "game-web/run.sh",
         "game-web/*.mjs",
         "game-web/index.html"
       ],
       "tests": [
-        "nix-shell -p shellcheck --run 'shellcheck game-web/run.sh'",
+        "nix-shell -p shellcheck --run 'shellcheck game-web/run.sh scripts/fetch-ambience.sh scripts/require-assets.sh scripts/test-assets.sh'",
+        "bash scripts/test-assets.sh",
         "node --check game-web/server.mjs",
         "node --check game-web/verify.mjs"
       ],
-      "why": "the browser build/serve/verify harness (rl#411 stages 5-6) — a live harness exercised by RUNNING run.sh (verify drives headless chromium; no offline harness); shellcheck + node syntax checks keep it mechanically sound, and game-web/src/ rides the general rust rule below"
+      "why": "the browser build/serve/verify harness (rl#411 stages 5-6) — offline asset preflight and fetch checks plus syntax checks. Full verification drives headless Chromium"
+    },
+    {
+      "paths": [
+        "scripts/**"
+      ],
+      "tests": [],
+      "why": "operator tooling (terrain bake) — exercised by use, no offline harness"
     },
     {
       "paths": [
@@ -60,6 +64,7 @@
     },
     {
       "paths": [
+        "net/required-assets.txt",
         "**/*.rs",
         "**/Cargo.toml",
         "Cargo.lock",
