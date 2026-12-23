@@ -95,14 +95,6 @@ fn install_round(world: &mut World, client: ClientSim, coord: Box<Coordinator>) 
     // round's first pump — and a board landing on that round's first tick would match it
     // there instead of transforming at the walker (rl#258).
     scope.push(despawn_crafts);
-    // The combo map's replicated session set is round state riding a PERSISTENT
-    // resource (the save must survive rounds; the last session's map must not) —
-    // clear just that field (rl#398).
-    scope.push(|w| {
-        if let Some(mut map) = w.get_resource_mut::<super::chord_map::DiscoveredCodes>() {
-            map.set_session(Default::default());
-        }
-    });
     world.insert_resource(RoundScope(scope));
 }
 
@@ -924,17 +916,8 @@ fn complete_pending_pump(world: &mut World, me: PilotId) {
             .step_next(shadows);
         (stepped.snapshot, stepped.restarted)
     };
-    let mut snap = net_proto::snapshot::CoreSnapshot::from_bytes(&bytes)
+    let snap = net_proto::snapshot::CoreSnapshot::from_bytes(&bytes)
         .expect("the authoritative server's snapshot must decode");
-    // rl#398: stamp the host's OWN discovered chord codes onto the outgoing
-    // snapshot (rider metadata like `input_next` — the sim emits it empty) so a
-    // joined client's combo map opens onto the session's discovered space. The
-    // local save only, never the union: a replicated set stashed from some
-    // earlier session this peer JOINED must not relay into rounds it hosts.
-    snap.discovered = world
-        .resource::<super::chord_map::DiscoveredCodes>()
-        .codes()
-        .clone();
     let vehicles = super::remote_vehicles::capture(world, snap.tick);
     {
         let state = world.non_send::<GameState>();
@@ -1037,24 +1020,6 @@ fn advance_frame(world: &mut World, dt: f64) {
         step_pending_pump(world, me);
     }
 
-    // rl#398: publish the adopted snapshots' discovered chord codes to the combo
-    // map — one unconditional path on both arms (the solo/host arm just mirrors its
-    // own stamp back through the same seam a wire client consumes). Compared through
-    // the immutable deref first: writing every frame would mark the resource changed
-    // every frame, arming any future `Changed<DiscoveredCodes>` reader to fire
-    // constantly (the set changes at most once per adopted snapshot).
-    {
-        let session = world
-            .non_send::<GameState>()
-            .client
-            .session_discovered()
-            .clone();
-        let mut map = world.resource_mut::<super::chord_map::DiscoveredCodes>();
-        if *map.session() != session {
-            map.set_session(session);
-        }
-    }
-
     // Chronic input-starvation surface (rl#213): reports appear at most once per second per
     // player, so once per frame — after the tick drain — is plenty. A remote-adopt client has
     // no server and drains nothing.
@@ -1123,7 +1088,6 @@ mod tests {
         app.update();
         let coord = super::coordinator(None, client.peers(), client.me(), client.sim().clone());
         install_round(app.world_mut(), client, coord);
-        app.insert_resource(super::super::chord_map::DiscoveredCodes::load(None));
         app.init_resource::<crab_world::debug_overlay::SimFrameStats>();
         app
     }
@@ -1705,7 +1669,6 @@ mod tests {
         app.add_plugins(crab_world::vehicle::VehiclePlugin);
         app.update();
         let world = app.world_mut();
-        world.insert_resource(super::super::chord_map::DiscoveredCodes::load(None));
         world.init_resource::<crab_world::debug_overlay::SimFrameStats>();
         install_round(world, client, coord);
 

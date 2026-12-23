@@ -9,7 +9,7 @@
 //! inside it in the d-pad directions, so a code's address IS its position and each
 //! press dives one circle deeper while ancestors ghost past the edges. Button-true by
 //! construction. Directives built in:
-//! - **Discovered-only**: the map persists only codes that executed a command.
+//! - **Discovered-only**: the map remembers only codes that executed a command.
 //! - **Sparse-space rendering** (rl#380): codes are uncapped and the space is sparsely
 //!   populated, so fork options are sized by discovered-path density — the sole known
 //!   continuation renders large, undiscovered directions are quiet seed rings.
@@ -22,7 +22,6 @@
 //! depth 14.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::Image;
@@ -33,10 +32,6 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use crab_world::chord::{ChordDir, Chords};
 
 use crate::controls::{GCR_CHORDS, GcrControls};
-
-// ---------------------------------------------------------------------------
-// Discovered set — the per-save persistent record of played codes.
-// ---------------------------------------------------------------------------
 
 const DIRS: [ChordDir; 4] = [
     ChordDir::Up,
@@ -49,152 +44,6 @@ const DIRS: [ChordDir; 4] = [
 /// (`DIRS` lists `ChordDir` in declaration order; tied down by a test).
 fn dir_index(d: ChordDir) -> usize {
     d as usize
-}
-
-fn code_to_str(code: &[ChordDir]) -> String {
-    code.iter()
-        .map(|d| match d {
-            ChordDir::Up => 'U',
-            ChordDir::Down => 'D',
-            ChordDir::Left => 'L',
-            ChordDir::Right => 'R',
-        })
-        .collect()
-}
-
-fn code_from_str(s: &str) -> Option<Vec<ChordDir>> {
-    s.trim()
-        .chars()
-        .map(|c| match c {
-            'U' => Some(ChordDir::Up),
-            'D' => Some(ChordDir::Down),
-            'L' => Some(ChordDir::Left),
-            'R' => Some(ChordDir::Right),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The codes that executed commands, persisted one code per
-/// line (`UDLR` letters). An absent file is a fresh save (empty map), not an error;
-/// a malformed line is skipped with a warning — this is user state, not a shipped
-/// asset, so the missing-assets panic policy does not apply.
-#[derive(Resource)]
-pub struct DiscoveredCodes {
-    codes: BTreeSet<Vec<ChordDir>>,
-    /// The session's replicated discovered set (rl#398) — on a joined client, the
-    /// host's map out of the adopted snapshots; on the solo/host arm, its own set
-    /// mirrored back through the same seam. Rendered (union with `codes`) but never
-    /// persisted: the SAVE stays codes this player PLAYED (the rl#358 directive) —
-    /// joining a session shows the party's map, it doesn't grant it.
-    session: BTreeSet<Vec<ChordDir>>,
-    file: Option<PathBuf>,
-}
-
-impl DiscoveredCodes {
-    pub fn load(mut file: Option<PathBuf>) -> Self {
-        let mut codes = BTreeSet::new();
-        if let Some(path) = &file {
-            match std::fs::read_to_string(path) {
-                Ok(text) => {
-                    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-                        // The length cap is part of "well-formed": the snapshot wire
-                        // format carries a u8 code length (rl#398), and play can't
-                        // produce >255 taps (only registry-accepted codes are ever
-                        // inserted) — so an overlong line is hand-edited/corrupt
-                        // state, skipped like any other malformed line rather than
-                        // left to trip the encoder's bug-trap when this save hosts.
-                        match code_from_str(line).filter(|c| c.len() <= u8::MAX as usize) {
-                            Some(code) => {
-                                codes.insert(code);
-                            }
-                            None => {
-                                warn!("chord-map save {}: bad line {line:?}", path.display())
-                            }
-                        }
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // a fresh save
-                Err(e) => {
-                    // A transient read failure must NOT masquerade as a fresh save —
-                    // the next discovery would rewrite the file from the empty set
-                    // and erase every prior one. Run unpersisted instead.
-                    warn!(
-                        "chord-map save {} unreadable ({e}); running unpersisted",
-                        path.display()
-                    );
-                    file = None;
-                }
-            }
-        }
-        Self {
-            codes,
-            session: BTreeSet::new(),
-            file,
-        }
-    }
-
-    /// The current session set — the publisher ([`super::driver`]) compares against
-    /// this through an immutable deref before writing, so the every-frame publish
-    /// only marks the resource changed when the set actually changed.
-    pub(super) fn session(&self) -> &BTreeSet<Vec<ChordDir>> {
-        &self.session
-    }
-
-    /// Adopt the session's replicated discovered set (wholesale — each snapshot
-    /// carries the full set, so the newest one simply replaces).
-    pub(super) fn set_session(&mut self, session: BTreeSet<Vec<ChordDir>>) {
-        self.session = session;
-    }
-
-    /// What the map renders: the local save UNION the session's replicated set.
-    fn rendered(&self) -> BTreeSet<Vec<ChordDir>> {
-        self.codes.union(&self.session).cloned().collect()
-    }
-
-    /// Record a played code; returns whether it is NEW (the growth moment). Saves
-    /// eagerly — discoveries are rare and the file is tiny.
-    fn insert(&mut self, code: &[ChordDir]) -> bool {
-        // The empty code (a bare modifier tap) is never a discovery: its room IS the
-        // root, which is always on the map — and it can't round-trip the
-        // one-code-per-line save format (its line is blank, which `load` skips), so
-        // persisting it would re-"discover" it every session. Consequence: if a
-        // registry ever assigns the empty code, the root will not bloom/label for
-        // it — root discovery needs its own representation first.
-        if code.is_empty() || !self.codes.insert(code.to_vec()) {
-            return false;
-        }
-        if let Some(path) = &self.file {
-            let body: String = self.codes.iter().map(|c| code_to_str(c) + "\n").collect();
-            // Temp-file + rename: an in-place truncate-and-write torn by a crash
-            // would drop the tail codes and the NEXT save would make that permanent.
-            let tmp = path.with_extension("tmp");
-            let write = path
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&tmp, body))
-                .and_then(|()| std::fs::rename(&tmp, path));
-            if let Err(e) = write {
-                warn!("chord-map save {} failed: {e}", path.display());
-            }
-        }
-        true
-    }
-
-    /// The LOCAL save's codes only — what the host stamps onto outgoing snapshots
-    /// ([`super::driver`]); replicated codes never relay onward through this peer.
-    pub(super) fn codes(&self) -> &BTreeSet<Vec<ChordDir>> {
-        &self.codes
-    }
-}
-
-/// The windowed client's save location: `$RL_CHORD_MAP_FILE`, else
-/// [`super::data_dir`] + `discovered-codes.txt`.
-pub(crate) fn default_save_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("RL_CHORD_MAP_FILE") {
-        return Some(PathBuf::from(p));
-    }
-    Some(super::data_dir()?.join("discovered-codes.txt"))
 }
 
 // ---------------------------------------------------------------------------
@@ -542,7 +391,8 @@ const LABEL_MIN_RADIUS_PX: f64 = 90.0;
 const FOCUS_FILL: f64 = 0.58;
 
 #[derive(Resource)]
-pub(crate) struct ChordMapState {
+struct ChordMapState {
+    discovered: BTreeSet<Vec<ChordDir>>,
     visible: f32,
     focus: Vec<ChordDir>,
     /// Animated camera: world center + view width (world units per canvas side).
@@ -558,6 +408,7 @@ pub(crate) struct ChordMapState {
 impl Default for ChordMapState {
     fn default() -> Self {
         Self {
+            discovered: BTreeSet::new(),
             visible: 0.0,
             focus: Vec::new(),
             view_center: DVec2::ZERO,
@@ -579,9 +430,8 @@ struct ChordMapPanel;
 #[derive(Component)]
 struct ChordMapLabel;
 
-pub fn install(app: &mut App, save: Option<PathBuf>) {
-    app.insert_resource(DiscoveredCodes::load(save))
-        .init_resource::<ChordMapState>()
+pub fn install(app: &mut App) {
+    app.init_resource::<ChordMapState>()
         .add_systems(Startup, spawn_chord_map)
         .add_systems(Update, drive_chord_map);
 }
@@ -676,7 +526,6 @@ struct LabelReq {
 fn drive_chord_map(
     time: Res<Time>,
     chords: Res<Chords<GcrControls>>,
-    mut discovered: ResMut<DiscoveredCodes>,
     mut state: ResMut<ChordMapState>,
     canvas_handle: Res<ChordMapCanvas>,
     mut images: ResMut<Assets<Image>>,
@@ -687,7 +536,8 @@ fn drive_chord_map(
     let dt = time.delta_secs();
 
     if let Some(code) = chords.executed_code()
-        && discovered.insert(code)
+        && !code.is_empty()
+        && state.discovered.insert(code.to_vec())
     {
         state.bloom = Some((code.to_vec(), 0.0));
     }
@@ -725,7 +575,7 @@ fn drive_chord_map(
     panel_node.display = Display::Flex;
 
     let focus_code = state.focus.clone();
-    let tree = MapTree::build(&discovered.rendered(), &focus_code);
+    let tree = MapTree::build(&state.discovered, &focus_code);
     let focus = tree
         .index_of(&focus_code)
         .expect("the entered path was just inserted into the tree");
@@ -880,14 +730,6 @@ mod tests {
         codes.iter().map(|c| c.to_vec()).collect()
     }
 
-    #[test]
-    fn code_serialization_round_trips() {
-        let code = vec![U, U, D, D, L, R];
-        assert_eq!(code_to_str(&code), "UUDDLR");
-        assert_eq!(code_from_str("UUDDLR"), Some(code));
-        assert_eq!(code_from_str("UX"), None);
-    }
-
     /// `dir_index` is `as usize`, valid only while `DIRS` lists `ChordDir` in
     /// declaration order — the tie-down for every `DIRS[dir_index(d)]` site.
     #[test]
@@ -895,44 +737,6 @@ mod tests {
         for d in DIRS {
             assert_eq!(DIRS[dir_index(d)], d);
         }
-    }
-
-    /// A bare modifier tap (the empty code) is never a discovery: its room is the
-    /// root, and a blank save line couldn't round-trip anyway.
-    #[test]
-    fn empty_code_is_not_a_discovery() {
-        let mut codes = DiscoveredCodes::load(None);
-        assert!(!codes.insert(&[]));
-        assert!(codes.codes().is_empty());
-    }
-
-    #[test]
-    fn discovered_set_persists_and_reloads() {
-        let dir = std::env::temp_dir().join(format!("chord-map-test-{}", std::process::id()));
-        let file = dir.join("codes.txt");
-        let _ = std::fs::remove_file(&file);
-        let mut fresh = DiscoveredCodes::load(Some(file.clone()));
-        assert!(fresh.codes().is_empty(), "absent file = fresh save");
-        assert!(fresh.insert(&[D, L, U]));
-        assert!(!fresh.insert(&[D, L, U]), "re-playing is not a discovery");
-        assert!(fresh.insert(&[L]));
-        let reloaded = DiscoveredCodes::load(Some(file.clone()));
-        assert_eq!(reloaded.codes(), fresh.codes());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// rl#398: the session's replicated set joins the RENDERED map but never the
-    /// SAVE — remote codes are the party's map, not this player's progression.
-    #[test]
-    fn remote_codes_render_but_never_persist() {
-        let mut codes = DiscoveredCodes::load(None);
-        assert!(codes.insert(&[U, L]));
-        codes.set_session(set(&[&[D, D], &[U, L]]));
-        assert_eq!(codes.rendered(), set(&[&[U, L], &[D, D]]));
-        assert_eq!(codes.codes(), &set(&[&[U, L]]), "save is local plays only");
-        // A wholesale re-adopt replaces (a session leave/rejoin shrinks it back).
-        codes.set_session(BTreeSet::new());
-        assert_eq!(codes.rendered(), set(&[&[U, L]]));
     }
 
     /// Discovered-only (the rl#358 directive): the tree holds played codes and their

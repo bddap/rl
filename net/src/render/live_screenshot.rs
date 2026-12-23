@@ -57,13 +57,14 @@ impl Default for ShotUx {
 #[derive(Component)]
 struct ShotHud;
 
-/// `$RL_SCREENSHOT_DIR`, else `screenshots/` under the per-save data dir — per host
-/// by construction (this host's local disk). `None` means no HOME at all.
 fn shot_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("RL_SCREENSHOT_DIR") {
         return Some(PathBuf::from(dir));
     }
-    Some(super::data_dir()?.join("screenshots"))
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(base.join("giant-crab-rescue/screenshots"))
 }
 
 fn chord_hit(keys: &ButtonInput<KeyCode>, gamepads: &Query<&Gamepad>) -> bool {

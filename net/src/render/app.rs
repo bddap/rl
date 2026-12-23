@@ -60,8 +60,7 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
     // (Menu ↔ vehicles).
     app.add_plugins(crab_world::controls::ControlsOverlayPlugin::<GcrControls>::default());
     crab_world::chord::install_chords::<GcrControls>(&mut app);
-    // The d-pad combo map (rl#358): discovered-only, persisted per save.
-    super::chord_map::install(&mut app, super::chord_map::default_save_path());
+    super::chord_map::install(&mut app);
     // In-game screenshot (rl#405): L3+R3 chord / F12, PNG + OTLP line.
     #[cfg(not(target_family = "wasm"))]
     super::live_screenshot::install(&mut app);

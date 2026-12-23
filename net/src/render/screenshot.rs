@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use super::app::sync_controls_context;
 use super::driver::{ScriptedPackInput, coordinator, drive_client_sim, insert_core};
 use super::input::gather_input;
@@ -62,7 +64,6 @@ fn offscreen_app_scaffold(moon: crab_world::moon::Moon) -> App {
 fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
     app.add_plugins(crab_world::controls::ControlsOverlayPlugin::<GcrControls>::default());
     app.init_resource::<crab_world::chord::Chords<GcrControls>>()
-        .insert_resource(super::chord_map::DiscoveredCodes::load(None))
         .insert_resource(cfg)
         .init_resource::<ShotProgress>()
         .add_systems(Startup, (spawn_world, spawn_offscreen_camera))

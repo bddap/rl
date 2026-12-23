@@ -18,8 +18,7 @@ action. Keep a regression for that action.
 ## How to read the evidence
 
 Run Cargo inside `nix-shell`. Fetch the nine beds with `bash scripts/fetch-ambience.sh`,
-then `cargo build --release -p game`. Set `RL_CHORD_MAP_FILE` to a
-different unused file path for each process and enable info logging.
+then `cargo build --release -p game`. Enable info logging.
 The input times describe the script’s pace. Native audio went to a null output.
 Signal tests cover the mix. Audibility during a rescue still needs a listening trial.
 
@@ -31,9 +30,8 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
   `game play --join --discover-secs 16` in separate windows on the same
   machine. The two processes agreed on two participants in 2.4 and 3.3 s.
   Repeat the walk and codes on both. Both logged peers, two cockpit
-  engagements and return to foot. Both saves contained UL, UR, DD, LR, R
-  and UUDDLR. Automatic formation elects a server. CLI labels alone do not
-  identify the authority.
+  engagements and return to foot. Automatic formation elects a server.
+  CLI labels alone do not identify the authority.
 * **Goal** — start another solo round and hold left mouse, Shift and W from
   the initial heading for 43 s. The first run logged no decision before restart.
   A repeat with a 78 s hold logged Extracted 45.19 s after the round armed.
@@ -90,7 +88,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Ship lift and roll | `ship_keys_match_pad_axes_and_prompts` checks Shift/C for up/down and Q/E for left/right roll | Keep keyboard and pad on the same axes so either device gives full flight control. |
 | Held command entry | #330, `GCR_CHORDS`, Solo, `code_buffers_while_held` | Cut in **Cut chord codes** because typing suppresses WASD and d-pad motion (sticks stay live) and execution waits for release. |
 | Discovery tree | #358 and #380, `chord_map::MapTree`, discovered-only and nested-circle tests | Cut in **Remove discovery** because finding an emergency action by guessing paths delays the first save. |
-| Saved and shared codes | #398, `DiscoveredCodes`, Pair, reload and remote-only tests | Cut in **Remove code state** because local saves and snapshot payloads exist only to populate that tree. |
+| Saved and shared codes | #398, Solo and Pair with stale files, `snapshot_ends_at_last_input_watermark` | Retired in **Remove code state** because the map only needs commands entered locally during play. |
 | Tap notes and resolution | #359, #380, command entry during walking and flight | Cut (retired) because the notes compete with movement cues. |
 | Free play | #369, `ChordCapture`, `long_codes_are_captured_whole` | Cut in **Remove free play** because unbounded phrases tie up the direction keys with no round action. |
 | World audio during commands | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels so command entry preserves speed and gait cues. |
