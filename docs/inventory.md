@@ -91,7 +91,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Held command entry | #330, `GCR_CHORDS`, Solo, `code_buffers_while_held` | Cut in **Cut chord codes** because typing suppresses WASD and d-pad motion (sticks stay live) and execution waits for release. |
 | Discovery tree | #358 and #380, `chord_map::MapTree`, discovered-only and nested-circle tests | Cut in **Remove discovery** because finding an emergency action by guessing paths delays the first save. |
 | Saved and shared codes | #398, `DiscoveredCodes`, Pair, reload and remote-only tests | Cut in **Remove code state** because local saves and snapshot payloads exist only to populate that tree. |
-| Tap notes and resolution | #359, `instrument::frame_phrase`, pitch and cadence tests | Cut in **Remove melody** because a musical acknowledgement competes with the event it should convey. |
+| Tap notes and resolution | #359, #380, command entry during walking and flight | Cut (retired) because the notes compete with movement cues. |
 | Free play | #369, `ChordCapture`, `long_codes_are_captured_whole` | Cut in **Remove free play** because unbounded phrases tie up the direction keys with no round action. |
 | World audio during commands | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels so command entry preserves speed and gait cues. |
 | Restart, exit and boarding shortcuts | `input::gather_input`, Solo and Pair | Rework in **Direct actions** so all seats can act on the first press. |
@@ -141,7 +141,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Gait sounds | `footsteps`, `grass_swish`, movement and release tests | Keep foot and brush sounds to signal motion close to the ground. |
 | Engines | `plane_engine`, `ship_thruster`, craft gating test | Keep craft-specific loops so a change of vehicle has an audible consequence. |
 | Loop mixing | `seal_loop`, seam blend and activation glide tests | Keep smooth transitions so a layer boundary cannot masquerade as an alert. |
-| Rescue cues | #450, Tree finds wind, instrument and ambience in the windowed app | Rework in **Sound** because none of those sources identifies an approaching grab, opening or outcome. |
+| Rescue cues | #450, Tree finds wind and ambience in the windowed app | Rework in **Sound** because neither source identifies an approaching grab, opening or outcome. |
 
 ## Tools, assets and delivery
 
@@ -223,7 +223,7 @@ check against the cited plan or deletion, so no removal remains to schedule.
 | Separate platform handshake | #38, native and web link adapters | Cut (unbuilt) because the endpoint code already provides a common invitation format. |
 | Alternate terrain looks | `0a912ff`, CLI help | Cut (retired) because the unused branches multiplied shader and bake combinations. |
 | Moon songs | `0a912ff`, six remaining codes | Cut (retired) because CLI posing already covers lighting studies. |
-| Instrument effects chain | #410, `instrument` and `audio` | Cut (unbuilt) because the proposed processing serves a retiring instrument. |
+| Instrument effects chain | #410 | Cut (unbuilt) because the tap notes are gone. |
 | Separate play demo and manual puppetry | `916e85d`, workspace targets | Cut (retired) because a separate scene could hide failures in a real session. |
 | Old mesh fitting and fallback body | `916e85d`, Rig | Cut (retired) because current hulls derive from the same bones as the skin. |
 | Pursuit, claws and live brain swapping | `236575e` and `916e85d`, Goal | Cut (retired) because the current actor must earn its reach through the new joints. |

@@ -9,9 +9,7 @@
 //! inside it in the d-pad directions, so a code's address IS its position and each
 //! press dives one circle deeper while ancestors ghost past the edges. Button-true by
 //! construction. Directives built in:
-//! - **Discovered-only**: the map renders codes the player has PLAYED (accepted
-//!   resolutions), persisted per save file — no teasers. The satisfaction is watching
-//!   the map grow more complex over time.
+//! - **Discovered-only**: the map persists only codes that executed a command.
 //! - **Sparse-space rendering** (rl#380): codes are uncapped and the space is sparsely
 //!   populated, so fork options are sized by discovered-path density — the sole known
 //!   continuation renders large, undiscovered directions are quiet seed rings.
@@ -77,7 +75,7 @@ fn code_from_str(s: &str) -> Option<Vec<ChordDir>> {
         .collect()
 }
 
-/// The codes the player has played (accepted resolutions), persisted one code per
+/// The codes that executed commands, persisted one code per
 /// line (`UDLR` letters). An absent file is a fresh save (empty map), not an error;
 /// a malformed line is skipped with a warning — this is user state, not a shipped
 /// asset, so the missing-assets panic policy does not apply.
@@ -688,11 +686,7 @@ fn drive_chord_map(
 ) {
     let dt = time.delta_secs();
 
-    // Discovery: an accepted resolution is a PLAYED code — onto the map, persisted.
-    // Resolution IS the release frame, so the map is closing this same frame; the
-    // bloom waits (visible-age only) for the next open.
-    if let Some((code, accepted)) = chords.resolution()
-        && accepted
+    if let Some(code) = chords.executed_code()
         && discovered.insert(code)
     {
         state.bloom = Some((code.to_vec(), 0.0));

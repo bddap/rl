@@ -1,9 +1,5 @@
-//! Minimal strict WAV parsing plus the one DSP rendering rate every procedural audio
-//! source in the workspace runs at (net's wind/ambience, the d-pad instrument). The
-//! fetch pipeline ships every sampled bed as 16-bit mono PCM at [`SAMPLE_RATE`]
-//! (ffmpeg at asset-prep time is the one converter), so the reader REFUSES anything
-//! else instead of resampling — a runtime resampler would be a second, silent
-//! conversion path.
+//! Wind and sampled ambience share one rendering rate. The beds ship as
+//! 16-bit mono PCM at this rate, so the loader rejects mismatched files.
 
 /// The DSP rendering rate. Fixed rather than device-queried: rodio resamples to the
 /// device, and every synth's filter/envelope coefficients derive from this number.

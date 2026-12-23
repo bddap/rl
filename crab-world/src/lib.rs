@@ -22,10 +22,6 @@ pub mod debug_overlay;
 pub mod frame_telemetry;
 #[cfg(feature = "render")]
 pub mod ground;
-/// The d-pad instrument (rl#359): code entry sounds notes; wired by
-/// [`chord::install_chords`].
-#[cfg(feature = "render")]
-pub mod instrument;
 /// The moon — THE light source (rl#374). Its plugin rides [`sky::NightSkyPlugin`].
 #[cfg(feature = "render")]
 pub mod moon;
