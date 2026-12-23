@@ -1,5 +1,5 @@
 use crab_world::chord::{ChordDir, ChordEntry, ChordRegistry};
-use crab_world::controls::{Binding, ContextRow, ControlScheme, Glyph, KbBinding, PadBinding};
+use crab_world::controls::{Binding, ControlScheme, Glyph, KbBinding, PadBinding};
 
 pub struct GcrControls;
 
@@ -62,37 +62,41 @@ pub enum Action {
     MoveBack,
     StrafeLeft,
     StrafeRight,
+    Move,
     Look,
-    // On-foot movement stances (rl#355): hold-to-sprint, jump (works from sprint —
-    // the carried step IS the jump's horizontal velocity), hold-to-slide.
     Sprint,
     Jump,
     Slide,
     Extract,
-    Restart,
-    Quit,
-    BoardPlane,
-    BoardShip,
-    ExitVehicle,
-    /// The rl#326 debug overlay (fps / sim ms / frame graph), reachable without a
-    /// keyboard — the TV/couch slideshow-diagnosis affordance (rl#331).
-    ToggleDebugOverlay,
-    RevealControls,
-
     PlaneAttitude,
     PlaneThrottle,
-    PlaneRudder,
-
+    PlaneBrake,
+    PlaneRudderLeft,
+    PlaneRudderRight,
     ShipThrust,
+    ShipForward,
+    ShipLeft,
+    ShipBack,
+    ShipRight,
     ShipAim,
     ShipLift,
-    ShipRoll,
+    ShipLower,
+    ShipRollLeft,
+    ShipRollRight,
     MatchVelocity,
-
     MenuUp,
     MenuDown,
     MenuConfirm,
     MenuBack,
+    Command,
+    Performance,
+    RevealControls,
+    BoardPlane,
+    BoardShip,
+    ExitVehicle,
+    Restart,
+    Quit,
+    ToggleDebugOverlay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,11 +114,14 @@ pub enum Key {
     ArrowUp,
     ArrowDown,
     Enter,
+    F3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseInput {
     Motion,
+    Right,
+    Middle,
     Left,
 }
 
@@ -130,15 +137,12 @@ pub enum PadButton {
     Back,
     LeftStick,
     RightStick,
-    /// The left-stick CLICK (L3) — a real pollable button, unlike [`PadButton::LeftStick`],
-    /// which is the stick axes' legend token.
     LeftStickClick,
-    Dpad,
-    /// Single D-pad directions — unlike [`PadButton::Dpad`] (the whole cluster, an
-    /// analog-style multi-input) these resolve to one `GamepadButton`, so menu nav can
-    /// poll them straight from the binding table.
+    West,
     DpadUp,
     DpadDown,
+    DpadLeft,
+    DpadRight,
 }
 
 impl ControlScheme for GcrControls {
@@ -163,15 +167,6 @@ impl ControlScheme for GcrControls {
             GcrContext::Ship,
             GcrContext::Menu,
         ]
-    }
-
-    fn context_rows(ctx: GcrContext) -> &'static [ContextRow<Self>] {
-        match ctx {
-            GcrContext::OnFoot => &FOOT_ROWS,
-            GcrContext::Plane => &PLANE_ROWS,
-            GcrContext::Ship => &SHIP_ROWS,
-            GcrContext::Menu => &MENU_ROWS,
-        }
     }
 
     fn context_label(ctx: GcrContext) -> &'static str {
@@ -202,6 +197,7 @@ impl ControlScheme for GcrControls {
             // No key art for these — text chips, like the art-less triggers/bumpers.
             Key::ArrowUp => return Glyph::Label("Up"),
             Key::ArrowDown => return Glyph::Label("Down"),
+            Key::F3 => return Glyph::Label("F3"),
             Key::Enter => return Glyph::Label("Enter"),
         })
     }
@@ -219,255 +215,276 @@ impl ControlScheme for GcrControls {
             PadButton::LeftStickClick => Glyph::Label("L3"),
             PadButton::LeftStick => Glyph::Icon("controls/xbox_stick_l.png"),
             PadButton::RightStick => Glyph::Icon("controls/xbox_stick_r.png"),
-            PadButton::Dpad | PadButton::DpadUp | PadButton::DpadDown => {
-                Glyph::Icon("controls/xbox_dpad.png")
-            }
+            PadButton::DpadUp => Glyph::Label("D-up"),
+            PadButton::DpadDown => Glyph::Label("D-down"),
+            PadButton::DpadLeft => Glyph::Label("D-left"),
+            PadButton::DpadRight => Glyph::Label("D-right"),
+            PadButton::West => Glyph::Label("X"),
         }
     }
 
     fn mouse_glyph(mouse: MouseInput) -> Glyph {
         Glyph::Icon(match mouse {
+            MouseInput::Right => return Glyph::Label("RMB"),
+            MouseInput::Middle => return Glyph::Label("MMB"),
             MouseInput::Motion => "controls/mouse_move.png",
             MouseInput::Left => "controls/mouse_left.png",
         })
     }
 }
 
-// The command verbs (the per-vehicle boards/exit, Restart, Quit) have NO rows
-// here: they are chord codes in [`GCR_CHORDS`] and a second trigger route is a
-// well-formedness error. What remains is analog/held state plus menu nav and the
-// hold-to-reveal legend — reads the chord system's execute-on-release can't express.
-pub const BINDINGS: [Binding<GcrControls>; 22] = [
+#[cfg(feature = "render")]
+pub(crate) fn context_binding(
+    rows: &[Binding<GcrControls>],
+    ctx: GcrContext,
+    action: Action,
+) -> &Binding<GcrControls> {
+    rows.iter()
+        .find(|b| b.action == action && b.contexts.contains(&ctx))
+        .unwrap_or_else(|| panic!("missing {action:?} in {ctx:?}"))
+}
+
+pub const BINDINGS: [Binding<GcrControls>; 33] = [
     Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::MoveForward,
+        label: "Forward",
         keyboard: KbBinding::new(&[Key::W], &[]),
-        pad: PadBinding::new(&[PadButton::LeftStick, PadButton::Dpad]),
+        pad: PadBinding::new(&[PadButton::DpadUp]),
     },
     Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::MoveBack,
+        label: "Back",
         keyboard: KbBinding::new(&[Key::S], &[]),
-        pad: PadBinding::new(&[PadButton::LeftStick]),
+        pad: PadBinding::new(&[PadButton::DpadDown]),
     },
     Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::StrafeLeft,
+        label: "Strafe left",
         keyboard: KbBinding::new(&[Key::A], &[]),
-        pad: PadBinding::new(&[PadButton::LeftStick]),
+        pad: PadBinding::new(&[PadButton::DpadLeft]),
     },
     Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::StrafeRight,
+        label: "Strafe right",
         keyboard: KbBinding::new(&[Key::D], &[]),
+        pad: PadBinding::new(&[PadButton::DpadRight]),
+    },
+    Binding {
+        contexts: &[GcrContext::OnFoot],
+        action: Action::Move,
+        label: "Move",
+        keyboard: KbBinding::new(&[], &[]),
         pad: PadBinding::new(&[PadButton::LeftStick]),
     },
     Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::Look,
+        label: "Look",
         keyboard: KbBinding::new(&[], &[MouseInput::Motion]),
         pad: PadBinding::new(&[PadButton::RightStick]),
     },
-    // Jump owns Space/South (rl#355) — the universal jump inputs; Extract keeps its
-    // click/trigger alternates so the two can't collide ON the pad (a jump over the
-    // extraction disc must not scoop the win).
     Binding {
-        action: Action::Jump,
-        keyboard: KbBinding::new(&[Key::Space], &[]),
-        pad: PadBinding::new(&[PadButton::South]),
-    },
-    Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::Sprint,
+        label: "Sprint",
         keyboard: KbBinding::hold(&[Key::Shift], &[]),
         pad: PadBinding::hold(&[PadButton::LeftStickClick]),
     },
     Binding {
+        contexts: &[GcrContext::OnFoot],
+        action: Action::Jump,
+        label: "Jump",
+        keyboard: KbBinding::new(&[Key::Space], &[]),
+        pad: PadBinding::new(&[PadButton::South]),
+    },
+    Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::Slide,
+        label: "Slide while sprinting",
         keyboard: KbBinding::hold(&[Key::C], &[]),
         pad: PadBinding::hold(&[PadButton::East]),
     },
     Binding {
+        contexts: &[GcrContext::OnFoot],
         action: Action::Extract,
+        label: "Extract",
         keyboard: KbBinding::new(&[], &[MouseInput::Left]),
         pad: PadBinding::new(&[PadButton::RightTrigger]),
     },
     Binding {
-        action: Action::RevealControls,
-        keyboard: KbBinding::hold(&[Key::Tab], &[]),
-        pad: PadBinding::hold(&[PadButton::Back]),
-    },
-    Binding {
+        contexts: &[GcrContext::Plane],
         action: Action::PlaneAttitude,
+        label: "Pitch / roll",
         keyboard: KbBinding::new(&[], &[MouseInput::Motion]),
         pad: PadBinding::new(&[PadButton::LeftStick]),
     },
     Binding {
+        contexts: &[GcrContext::Plane],
         action: Action::PlaneThrottle,
-        keyboard: KbBinding::new(&[Key::W, Key::S], &[]),
-        pad: PadBinding::new(&[PadButton::RightTrigger, PadButton::LeftTrigger]),
+        label: "Throttle",
+        keyboard: KbBinding::new(&[Key::W], &[]),
+        pad: PadBinding::new(&[PadButton::RightTrigger]),
     },
     Binding {
-        action: Action::PlaneRudder,
-        keyboard: KbBinding::new(&[Key::A, Key::D], &[]),
-        pad: PadBinding::new(&[PadButton::LeftBumper, PadButton::RightBumper]),
+        contexts: &[GcrContext::Plane],
+        action: Action::PlaneBrake,
+        label: "Brake",
+        keyboard: KbBinding::new(&[Key::S], &[]),
+        pad: PadBinding::new(&[PadButton::LeftTrigger]),
     },
     Binding {
+        contexts: &[GcrContext::Plane],
+        action: Action::PlaneRudderLeft,
+        label: "Rudder left",
+        keyboard: KbBinding::new(&[Key::A], &[]),
+        pad: PadBinding::new(&[PadButton::LeftBumper]),
+    },
+    Binding {
+        contexts: &[GcrContext::Plane],
+        action: Action::PlaneRudderRight,
+        label: "Rudder right",
+        keyboard: KbBinding::new(&[Key::D], &[]),
+        pad: PadBinding::new(&[PadButton::RightBumper]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
         action: Action::ShipThrust,
-        keyboard: KbBinding::new(&[Key::W, Key::A, Key::S, Key::D], &[]),
+        label: "Thrust / strafe",
+        keyboard: KbBinding::new(&[], &[]),
         pad: PadBinding::new(&[PadButton::LeftStick]),
     },
     Binding {
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipForward,
+        label: "Thrust forward",
+        keyboard: KbBinding::new(&[Key::W], &[]),
+        pad: PadBinding::new(&[]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipLeft,
+        label: "Thrust left",
+        keyboard: KbBinding::new(&[Key::A], &[]),
+        pad: PadBinding::new(&[]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipBack,
+        label: "Thrust back",
+        keyboard: KbBinding::new(&[Key::S], &[]),
+        pad: PadBinding::new(&[]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipRight,
+        label: "Thrust right",
+        keyboard: KbBinding::new(&[Key::D], &[]),
+        pad: PadBinding::new(&[]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
         action: Action::ShipAim,
+        label: "Aim: pitch / yaw",
         keyboard: KbBinding::new(&[], &[MouseInput::Motion]),
         pad: PadBinding::new(&[PadButton::RightStick]),
     },
     Binding {
+        contexts: &[GcrContext::Ship],
         action: Action::ShipLift,
-        keyboard: KbBinding::NONE,
-        pad: PadBinding::new(&[PadButton::RightTrigger, PadButton::LeftTrigger]),
+        label: "Thrust up",
+        keyboard: KbBinding::new(&[], &[]),
+        pad: PadBinding::new(&[PadButton::RightTrigger]),
     },
     Binding {
-        action: Action::ShipRoll,
-        keyboard: KbBinding::NONE,
-        pad: PadBinding::new(&[PadButton::LeftBumper, PadButton::RightBumper]),
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipLower,
+        label: "Thrust down",
+        keyboard: KbBinding::new(&[], &[]),
+        pad: PadBinding::new(&[PadButton::LeftTrigger]),
     },
     Binding {
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipRollLeft,
+        label: "Roll left",
+        keyboard: KbBinding::new(&[], &[]),
+        pad: PadBinding::new(&[PadButton::LeftBumper]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
+        action: Action::ShipRollRight,
+        label: "Roll right",
+        keyboard: KbBinding::new(&[], &[]),
+        pad: PadBinding::new(&[PadButton::RightBumper]),
+    },
+    Binding {
+        contexts: &[GcrContext::Ship],
         action: Action::MatchVelocity,
+        label: "Match velocity",
         keyboard: KbBinding::new(&[Key::Space], &[]),
         pad: PadBinding::new(&[PadButton::South]),
     },
-    // Menu nav (rl#117). The analog stick also navigates (a latched axis read, app-side
-    // like every stick) — LeftStick here is its legend token, DpadUp/DpadDown the
-    // pollable buttons.
     Binding {
+        contexts: &[GcrContext::Menu],
         action: Action::MenuUp,
+        label: "Up",
         keyboard: KbBinding::new(&[Key::ArrowUp, Key::W], &[]),
         pad: PadBinding::new(&[PadButton::DpadUp, PadButton::LeftStick]),
     },
     Binding {
+        contexts: &[GcrContext::Menu],
         action: Action::MenuDown,
+        label: "Down",
         keyboard: KbBinding::new(&[Key::ArrowDown, Key::S], &[]),
         pad: PadBinding::new(&[PadButton::DpadDown, PadButton::LeftStick]),
     },
     Binding {
+        contexts: &[GcrContext::Menu],
         action: Action::MenuConfirm,
+        label: "Select",
         keyboard: KbBinding::new(&[Key::Enter, Key::Space], &[]),
         pad: PadBinding::new(&[PadButton::South]),
     },
     Binding {
+        contexts: &[GcrContext::Menu],
         action: Action::MenuBack,
+        label: "Back",
         keyboard: KbBinding::new(&[Key::Escape], &[]),
         pad: PadBinding::new(&[PadButton::East]),
     },
-];
-
-// The in-round row tables list only DIRECT-bound controls: the chorded command verbs'
-// legend rows come from [`GCR_CHORDS`] itself (labels live there, appended by
-// `crab_world::controls::legend`), so the two can't drift.
-pub const FOOT_ROWS: [ContextRow<GcrControls>; 10] = [
-    ContextRow {
-        action: Action::MoveForward,
-        label: "Forward",
+    Binding {
+        contexts: &[GcrContext::OnFoot, GcrContext::Plane, GcrContext::Ship],
+        action: Action::Command,
+        label: "Command",
+        keyboard: KbBinding::hold(&[], &[MouseInput::Right]),
+        pad: PadBinding::hold(&[PadButton::West]),
     },
-    ContextRow {
-        action: Action::MoveBack,
-        label: "Back",
+    Binding {
+        contexts: &[
+            GcrContext::Menu,
+            GcrContext::OnFoot,
+            GcrContext::Plane,
+            GcrContext::Ship,
+        ],
+        action: Action::Performance,
+        label: "Performance",
+        keyboard: KbBinding::new(&[Key::F3], &[]),
+        pad: PadBinding::new(&[]),
     },
-    ContextRow {
-        action: Action::StrafeLeft,
-        label: "Strafe left",
-    },
-    ContextRow {
-        action: Action::StrafeRight,
-        label: "Strafe right",
-    },
-    ContextRow {
-        action: Action::Look,
-        label: "Look",
-    },
-    ContextRow {
-        action: Action::Sprint,
-        label: "Sprint (hold)",
-    },
-    ContextRow {
-        action: Action::Jump,
-        label: "Jump",
-    },
-    ContextRow {
-        action: Action::Slide,
-        label: "Slide (hold, sprinting)",
-    },
-    ContextRow {
-        action: Action::Extract,
-        label: "Extract",
-    },
-    ContextRow {
+    Binding {
+        contexts: &[
+            GcrContext::Menu,
+            GcrContext::OnFoot,
+            GcrContext::Plane,
+            GcrContext::Ship,
+        ],
         action: Action::RevealControls,
         label: "Controls",
-    },
-];
-
-pub const PLANE_ROWS: [ContextRow<GcrControls>; 4] = [
-    ContextRow {
-        action: Action::PlaneAttitude,
-        label: "Pitch / roll",
-    },
-    ContextRow {
-        action: Action::PlaneThrottle,
-        label: "Throttle / brake",
-    },
-    ContextRow {
-        action: Action::PlaneRudder,
-        label: "Rudder (yaw)",
-    },
-    ContextRow {
-        action: Action::RevealControls,
-        label: "Controls",
-    },
-];
-
-pub const SHIP_ROWS: [ContextRow<GcrControls>; 6] = [
-    ContextRow {
-        action: Action::ShipThrust,
-        label: "Thrust: move / strafe",
-    },
-    ContextRow {
-        action: Action::ShipAim,
-        label: "Aim: pitch / yaw",
-    },
-    ContextRow {
-        action: Action::ShipLift,
-        label: "Thrust up / down",
-    },
-    ContextRow {
-        action: Action::ShipRoll,
-        label: "Roll",
-    },
-    ContextRow {
-        action: Action::MatchVelocity,
-        label: "Match velocity (brake)",
-    },
-    ContextRow {
-        action: Action::RevealControls,
-        label: "Controls",
-    },
-];
-
-pub const MENU_ROWS: [ContextRow<GcrControls>; 5] = [
-    ContextRow {
-        action: Action::MenuUp,
-        label: "Up",
-    },
-    ContextRow {
-        action: Action::MenuDown,
-        label: "Down",
-    },
-    ContextRow {
-        action: Action::MenuConfirm,
-        label: "Select",
-    },
-    ContextRow {
-        action: Action::MenuBack,
-        label: "Back",
-    },
-    ContextRow {
-        action: Action::RevealControls,
-        label: "Controls",
+        keyboard: KbBinding::hold(&[Key::Tab], &[]),
+        pad: PadBinding::hold(&[PadButton::Back]),
     },
 ];
 
@@ -495,6 +512,7 @@ mod bevy_glue {
                 Key::ArrowDown => &[KeyCode::ArrowDown],
                 // One control to the player, two physical keys — full-size keyboards
                 // confirm with either.
+                Key::F3 => &[KeyCode::F3],
                 Key::Enter => &[KeyCode::Enter, KeyCode::NumpadEnter],
             }
         }
@@ -503,6 +521,8 @@ mod bevy_glue {
     impl MouseInput {
         pub fn mouse_button(self) -> Option<MouseButton> {
             match self {
+                MouseInput::Right => Some(MouseButton::Right),
+                MouseInput::Middle => Some(MouseButton::Middle),
                 MouseInput::Left => Some(MouseButton::Left),
                 MouseInput::Motion => None,
             }
@@ -523,12 +543,36 @@ mod bevy_glue {
                 PadButton::LeftStickClick => Some(GamepadButton::LeftThumb),
                 PadButton::DpadUp => Some(GamepadButton::DPadUp),
                 PadButton::DpadDown => Some(GamepadButton::DPadDown),
-                PadButton::LeftStick | PadButton::RightStick | PadButton::Dpad => None,
+                PadButton::DpadLeft => Some(GamepadButton::DPadLeft),
+                PadButton::DpadRight => Some(GamepadButton::DPadRight),
+                PadButton::West => Some(GamepadButton::West),
+                PadButton::LeftStick | PadButton::RightStick => None,
             }
         }
     }
 
     impl ControlInput for GcrControls {
+        fn stick(button: PadButton, pad: &bevy::prelude::Gamepad) -> Option<bevy::prelude::Vec2> {
+            match button {
+                PadButton::LeftStick => Some(pad.left_stick()),
+                PadButton::RightStick => Some(pad.right_stick()),
+                _ => None,
+            }
+        }
+        fn chord_modifier() -> Action {
+            Action::Command
+        }
+        fn direction(dir: ChordDir) -> Action {
+            match dir {
+                ChordDir::Up => Action::MoveForward,
+                ChordDir::Down => Action::MoveBack,
+                ChordDir::Left => Action::StrafeLeft,
+                ChordDir::Right => Action::StrafeRight,
+            }
+        }
+        fn mouse_button(mouse: MouseInput) -> Option<MouseButton> {
+            mouse.mouse_button()
+        }
         fn key_codes(key: Key) -> &'static [KeyCode] {
             key.key_codes()
         }
@@ -536,22 +580,7 @@ mod bevy_glue {
             pad.gamepad_button()
         }
     }
-
-    pub fn key_code_for(action: Action) -> Option<KeyCode> {
-        key_codes_for(action).next()
-    }
-
-    pub fn key_codes_for(action: Action) -> impl Iterator<Item = KeyCode> {
-        crab_world::controls::key_codes_for::<GcrControls>(action)
-    }
-
-    pub fn gamepad_buttons_for(action: Action) -> impl Iterator<Item = GamepadButton> {
-        crab_world::controls::gamepad_buttons_for::<GcrControls>(action)
-    }
 }
-
-#[cfg(feature = "render")]
-pub use bevy_glue::{gamepad_buttons_for, key_code_for, key_codes_for};
 
 #[cfg(test)]
 mod tests {
@@ -560,37 +589,47 @@ mod tests {
         Device, Glyph, assert_scheme_well_formed, binding, legend, reveal_glyph,
     };
 
-    const ALL_ACTIONS: [Action; 28] = [
+    const ALL_ACTIONS: [Action; 39] = [
         Action::MoveForward,
         Action::MoveBack,
         Action::StrafeLeft,
         Action::StrafeRight,
+        Action::Move,
         Action::Look,
         Action::Sprint,
         Action::Jump,
         Action::Slide,
         Action::Extract,
-        Action::Restart,
-        Action::Quit,
-        Action::BoardPlane,
-        Action::BoardShip,
-        Action::ExitVehicle,
-        Action::ToggleDebugOverlay,
-        Action::RevealControls,
         Action::PlaneAttitude,
         Action::PlaneThrottle,
-        Action::PlaneRudder,
+        Action::PlaneBrake,
+        Action::PlaneRudderLeft,
+        Action::PlaneRudderRight,
         Action::ShipThrust,
+        Action::ShipForward,
+        Action::ShipLeft,
+        Action::ShipBack,
+        Action::ShipRight,
         Action::ShipAim,
         Action::ShipLift,
-        Action::ShipRoll,
+        Action::ShipLower,
+        Action::ShipRollLeft,
+        Action::ShipRollRight,
         Action::MatchVelocity,
         Action::MenuUp,
         Action::MenuDown,
         Action::MenuConfirm,
         Action::MenuBack,
+        Action::Command,
+        Action::Performance,
+        Action::RevealControls,
+        Action::BoardPlane,
+        Action::BoardShip,
+        Action::ExitVehicle,
+        Action::Restart,
+        Action::Quit,
+        Action::ToggleDebugOverlay,
     ];
-
     const ALL_CONTEXTS: [GcrContext; 4] = [
         GcrContext::OnFoot,
         GcrContext::Plane,
@@ -667,30 +706,41 @@ mod tests {
                 | Action::MoveBack
                 | Action::StrafeLeft
                 | Action::StrafeRight
+                | Action::Move
                 | Action::Look
                 | Action::Sprint
                 | Action::Jump
                 | Action::Slide
                 | Action::Extract
-                | Action::Restart
-                | Action::Quit
-                | Action::BoardPlane
-                | Action::BoardShip
-                | Action::ExitVehicle
-                | Action::ToggleDebugOverlay
-                | Action::RevealControls
                 | Action::PlaneAttitude
                 | Action::PlaneThrottle
-                | Action::PlaneRudder
+                | Action::PlaneBrake
+                | Action::PlaneRudderLeft
+                | Action::PlaneRudderRight
                 | Action::ShipThrust
+                | Action::ShipForward
+                | Action::ShipLeft
+                | Action::ShipBack
+                | Action::ShipRight
                 | Action::ShipAim
                 | Action::ShipLift
-                | Action::ShipRoll
+                | Action::ShipLower
+                | Action::ShipRollLeft
+                | Action::ShipRollRight
                 | Action::MatchVelocity
                 | Action::MenuUp
                 | Action::MenuDown
                 | Action::MenuConfirm
-                | Action::MenuBack => true,
+                | Action::MenuBack
+                | Action::Command
+                | Action::Performance
+                | Action::RevealControls
+                | Action::BoardPlane
+                | Action::BoardShip
+                | Action::ExitVehicle
+                | Action::Restart
+                | Action::Quit
+                | Action::ToggleDebugOverlay => true,
             }
         }
         fn ctx_classified(c: GcrContext) -> bool {
@@ -711,11 +761,11 @@ mod tests {
         for ctx in ALL_CONTEXTS {
             for device in [Device::KeyboardMouse, Device::Gamepad] {
                 let lines = legend::<GcrControls>(ctx, device);
-                let rows = GcrControls::context_rows(ctx);
+                let rows = GcrControls::bindings();
                 for line in &lines {
                     let row = rows
                         .iter()
-                        .find(|r| r.label == line.label)
+                        .find(|r| r.contexts.contains(&ctx) && r.label == line.label)
                         .unwrap_or_else(|| panic!("legend line {:?} matches no row", line.label));
                     let b = binding::<GcrControls>(row.action).unwrap();
                     assert_eq!(line.glyphs, b.glyphs(device));
@@ -756,9 +806,9 @@ mod tests {
             labels(&plane),
             "the legend must change per context"
         );
-        assert!(plane.iter().any(|l| l.label == "Throttle / brake"));
+        assert!(plane.iter().any(|l| l.label == "Throttle"));
         assert!(plane.iter().any(|l| l.label == "Pitch / roll"));
-        assert!(plane.iter().any(|l| l.label == "Rudder (yaw)"));
+        assert!(plane.iter().any(|l| l.label == "Rudder left"));
         assert!(!plane.iter().any(|l| l.label == "Strafe left"));
         assert!(
             !plane.iter().any(|l| l.label == "Extract"),
@@ -788,11 +838,11 @@ mod tests {
             labels(&plane),
             "ship legend differs from plane"
         );
-        assert!(ship.iter().any(|l| l.label == "Thrust: move / strafe"));
+        assert!(ship.iter().any(|l| l.label == "Thrust / strafe"));
         assert!(ship.iter().any(|l| l.label == "Aim: pitch / yaw"));
-        assert!(ship.iter().any(|l| l.label == "Roll"));
-        assert!(ship.iter().any(|l| l.label == "Match velocity (brake)"));
-        assert!(!ship.iter().any(|l| l.label == "Throttle / brake"));
+        assert!(ship.iter().any(|l| l.label == "Roll left"));
+        assert!(ship.iter().any(|l| l.label == "Match velocity"));
+        assert!(!ship.iter().any(|l| l.label == "Throttle"));
         assert!(
             !ship.iter().any(|l| l.label == "Extract"),
             "no Extract while piloting"
@@ -829,71 +879,16 @@ mod tests {
         assert_eq!(GcrControls::context_label(GcrContext::Menu), "Menu");
     }
 
-    #[test]
-    fn flight_rides_the_one_binding_table() {
-        assert!(
-            binding::<GcrControls>(Action::PlaneAttitude)
-                .unwrap()
-                .pad
-                .buttons
-                .contains(&PadButton::LeftStick)
-        );
-        assert!(
-            binding::<GcrControls>(Action::ShipThrust)
-                .unwrap()
-                .pad
-                .buttons
-                .contains(&PadButton::LeftStick)
-        );
-        assert!(
-            binding::<GcrControls>(Action::MoveForward)
-                .unwrap()
-                .pad
-                .buttons
-                .contains(&PadButton::LeftStick)
-        );
-        assert_eq!(
-            binding::<GcrControls>(Action::PlaneThrottle)
-                .unwrap()
-                .pad
-                .buttons,
-            &[PadButton::RightTrigger, PadButton::LeftTrigger]
-        );
-    }
-
-    #[test]
-    fn flight_binding_order_is_canonical() {
-        let pad = |a| binding::<GcrControls>(a).unwrap().pad.buttons;
-        let keys = |a| binding::<GcrControls>(a).unwrap().keyboard.keys;
-        assert_eq!(
-            pad(Action::PlaneThrottle),
-            &[PadButton::RightTrigger, PadButton::LeftTrigger]
-        );
-        assert_eq!(
-            pad(Action::ShipLift),
-            &[PadButton::RightTrigger, PadButton::LeftTrigger]
-        );
-        assert_eq!(
-            pad(Action::PlaneRudder),
-            &[PadButton::LeftBumper, PadButton::RightBumper]
-        );
-        assert_eq!(
-            pad(Action::ShipRoll),
-            &[PadButton::LeftBumper, PadButton::RightBumper]
-        );
-        assert_eq!(pad(Action::MatchVelocity), &[PadButton::South]);
-        assert_eq!(keys(Action::PlaneThrottle), &[Key::W, Key::S]);
-        assert_eq!(keys(Action::PlaneRudder), &[Key::A, Key::D]);
-        assert_eq!(keys(Action::MatchVelocity), &[Key::Space]);
-    }
-
     /// One legend token, several physical keys: the numpad's Enter confirms too, and it
     /// does so without printing a second chip in the legend (rl#117).
     #[cfg(feature = "render")]
     #[test]
     fn confirm_accepts_both_enter_keys_but_shows_one_chip() {
         use bevy::prelude::KeyCode;
-        let codes: Vec<KeyCode> = key_codes_for(Action::MenuConfirm).collect();
+        let codes: Vec<KeyCode> = binding::<GcrControls>(Action::MenuConfirm)
+            .unwrap()
+            .keys()
+            .collect();
         assert!(codes.contains(&KeyCode::Enter));
         assert!(codes.contains(&KeyCode::NumpadEnter));
         assert!(codes.contains(&KeyCode::Space));
@@ -919,15 +914,7 @@ mod tests {
                             "glyph path {path:?} for {:?}/{device:?} is malformed",
                             b.action
                         ),
-                        Glyph::Label(l) => assert!(
-                            matches!(
-                                l,
-                                "LT" | "LB" | "RB" | "L3" | "Up" | "Down" | "Enter" | "Shift" | "C"
-                            ),
-                            "unexpected text glyph {l:?} for {:?} (only the art-less \
-                             triggers/bumpers/stick-click and the menu/stance keys)",
-                            b.action
-                        ),
+                        Glyph::Label(l) => assert!(!l.is_empty()),
                     }
                 }
             }

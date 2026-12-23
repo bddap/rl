@@ -32,8 +32,6 @@ pub trait ControlScheme: 'static + Send + Sync {
 
     fn contexts() -> &'static [Self::Context];
 
-    fn context_rows(ctx: Self::Context) -> &'static [ContextRow<Self>];
-
     fn context_label(ctx: Self::Context) -> &'static str;
 
     fn reveal_action() -> Self::Action;
@@ -55,11 +53,6 @@ pub struct PadBinding<S: ControlScheme + ?Sized> {
 }
 
 impl<S: ControlScheme + ?Sized> KbBinding<S> {
-    pub const NONE: Self = Self {
-        keys: &[],
-        mouse: &[],
-        hold: false,
-    };
     pub const fn new(keys: &'static [S::Key], mouse: &'static [S::Mouse]) -> Self {
         Self {
             keys,
@@ -92,6 +85,8 @@ impl<S: ControlScheme + ?Sized> PadBinding<S> {
 }
 
 pub struct Binding<S: ControlScheme + ?Sized> {
+    pub contexts: &'static [S::Context],
+    pub label: &'static str,
     pub action: S::Action,
     pub keyboard: KbBinding<S>,
     pub pad: PadBinding<S>,
@@ -119,11 +114,6 @@ impl<S: ControlScheme + ?Sized> Binding<S> {
     }
 }
 
-pub struct ContextRow<S: ControlScheme + ?Sized> {
-    pub action: S::Action,
-    pub label: &'static str,
-}
-
 pub fn binding<S: ControlScheme + ?Sized>(action: S::Action) -> Option<&'static Binding<S>> {
     S::bindings().iter().find(|b| b.action == action)
 }
@@ -139,18 +129,24 @@ pub struct LegendLine {
 // anywhere — codes are DISCOVERED by playing, and the combo map is the one place they
 // appear.
 pub fn legend<S: ControlScheme + ?Sized>(ctx: S::Context, device: Device) -> Vec<LegendLine> {
-    S::context_rows(ctx)
+    legend_for(S::bindings(), ctx, device)
+}
+
+pub fn legend_for<S: ControlScheme + ?Sized>(
+    bindings: &[Binding<S>],
+    ctx: S::Context,
+    device: Device,
+) -> Vec<LegendLine> {
+    bindings
         .iter()
-        .filter_map(|row| {
-            let b = binding::<S>(row.action).expect(
-                "context row's action has no binding — assert_scheme_well_formed missed it",
-            );
+        .filter(|b| b.contexts.contains(&ctx))
+        .filter_map(|b| {
             let glyphs = b.glyphs(device);
             if glyphs.is_empty() {
                 return None;
             }
             Some(LegendLine {
-                label: row.label,
+                label: b.label,
                 hold: b.is_hold(device),
                 glyphs,
             })
@@ -184,7 +180,11 @@ pub fn assert_scheme_well_formed<S: ControlScheme + ?Sized>(
              trigger route total"
         );
         if n_bind == 1 {
-            let b = binding::<S>(a).expect("just checked the binding exists");
+            let b = binding::<S>(a).unwrap();
+            assert!(
+                !b.contexts.is_empty() && b.contexts.iter().all(|ctx| all_contexts.contains(ctx)),
+                "{a:?} needs valid contexts"
+            );
             assert!(
                 !b.glyphs(Device::KeyboardMouse).is_empty()
                     || !b.glyphs(Device::Gamepad).is_empty(),
@@ -208,23 +208,10 @@ pub fn assert_scheme_well_formed<S: ControlScheme + ?Sized>(
         S::Context::default()
     );
     for &ctx in all_contexts {
-        let rows = S::context_rows(ctx);
         assert!(
-            !rows.is_empty(),
-            "context {ctx:?} shows no controls (an empty legend)"
-        );
-        for row in rows {
-            let b = binding::<S>(row.action)
-                .unwrap_or_else(|| panic!("context {ctx:?} row {:?} has no binding", row.action));
-            assert!(
-                !b.glyphs(Device::KeyboardMouse).is_empty()
-                    || !b.glyphs(Device::Gamepad).is_empty(),
-                "context {ctx:?} shows {:?}, which is bound on no device",
-                row.action
-            );
-        }
-        assert!(
-            rows.iter().any(|r| r.action == S::reveal_action()),
+            S::bindings()
+                .iter()
+                .any(|b| b.contexts.contains(&ctx) && b.action == S::reveal_action()),
             "context {ctx:?} omits the reveal control — the overlay couldn't be opened there"
         );
     }
@@ -260,70 +247,65 @@ mod overlay {
     use super::*;
     use bevy::prelude::*;
 
-    /// The Bevy-input glue a scheme needs so its DISCRETE controls can be polled from the
-    /// binding table — the overlay's reveal control and any tap verb an app dispatches via
-    /// [`key_codes_for`]/[`gamepad_buttons_for`]. Analog/multi-role inputs (sticks, mouse
-    /// motion, wheel, directional D-pad pairs) map to NO key — they're read via their own
-    /// axis/multi-input APIs in the app's systems.
-    ///
-    /// A key token maps to a SLICE, not one `KeyCode`: one legend chip may legitimately
-    /// stand for several physical keys (Enter and the numpad's Enter are one control to
-    /// the player), and the alternative — a second token per synonym — would print a
-    /// duplicate chip in the legend.
     pub trait ControlInput: ControlScheme {
         fn key_codes(key: Self::Key) -> &'static [KeyCode];
         fn gamepad_button(pad: Self::Pad) -> Option<GamepadButton>;
+        fn mouse_button(mouse: Self::Mouse) -> Option<MouseButton>;
+        fn stick(button: Self::Pad, pad: &Gamepad) -> Option<Vec2>;
+        fn chord_modifier() -> Self::Action;
+        fn direction(dir: crate::chord::ChordDir) -> Self::Action;
     }
 
-    /// Every `KeyCode` bound to `action`, resolved from the scheme's binding table through
-    /// its [`ControlInput`] glue — so a handler polls exactly the keys the legend shows;
-    /// rebind the table and the poll and legend move together (the no-drift round-trip).
-    /// Tokens that map to no key (analog/multi-key) drop out. An iterator, not a `Vec`:
-    /// callers just `.any(...)` each frame, so no heap alloc.
-    pub fn key_codes_for<S: ControlInput>(action: S::Action) -> impl Iterator<Item = KeyCode> {
-        binding::<S>(action)
-            .into_iter()
-            .flat_map(|b| b.keyboard.keys.iter().copied())
-            .flat_map(|k| S::key_codes(k).iter().copied())
-    }
-
-    /// Every pad `GamepadButton` bound to `action` — the pad half of [`key_codes_for`].
-    pub fn gamepad_buttons_for<S: ControlInput>(
-        action: S::Action,
-    ) -> impl Iterator<Item = GamepadButton> {
-        binding::<S>(action)
-            .into_iter()
-            .flat_map(|b| b.pad.buttons.iter().copied())
-            .filter_map(S::gamepad_button)
-    }
-
-    /// Whether `action` was just pressed this frame — on any of its bound keys or any bound
-    /// button of any connected pad. THE tap-verb dispatch: apps route their discrete verbs
-    /// through this one composition (the demo's verbs, GCR's menu navigation), so the
-    /// composition itself can't drift per app. (GCR's command verbs — render/art selection,
-    /// quit — are chord codes since rl#330 and never pass through here.)
-    pub fn just_pressed<S: ControlInput>(
-        action: S::Action,
-        keys: &ButtonInput<KeyCode>,
-        gamepads: &Query<&Gamepad>,
-    ) -> bool {
-        key_codes_for::<S>(action).any(|k| keys.just_pressed(k))
-            || gamepads
+    impl<S: ControlInput> Binding<S> {
+        pub fn stick(&self, pad: &Gamepad) -> Vec2 {
+            self.pad
+                .buttons
                 .iter()
-                .any(|gp| gamepad_buttons_for::<S>(action).any(|b| gp.just_pressed(b)))
-    }
-
-    /// The held twin of [`just_pressed`] — any bound key or pad button currently DOWN.
-    /// (The overlay's hold-to-reveal read.)
-    pub fn pressed<S: ControlInput>(
-        action: S::Action,
-        keys: &ButtonInput<KeyCode>,
-        gamepads: &Query<&Gamepad>,
-    ) -> bool {
-        key_codes_for::<S>(action).any(|k| keys.pressed(k))
-            || gamepads
+                .filter_map(|&b| S::stick(b, pad))
+                .sum()
+        }
+        pub fn keys(&self) -> impl Iterator<Item = KeyCode> {
+            self.keyboard
+                .keys
                 .iter()
-                .any(|gp| gamepad_buttons_for::<S>(action).any(|b| gp.pressed(b)))
+                .flat_map(|&k| S::key_codes(k).iter().copied())
+        }
+        pub fn buttons(&self) -> impl Iterator<Item = GamepadButton> {
+            self.pad
+                .buttons
+                .iter()
+                .copied()
+                .filter_map(S::gamepad_button)
+        }
+        pub fn mouse_buttons(&self) -> impl Iterator<Item = MouseButton> {
+            self.keyboard
+                .mouse
+                .iter()
+                .copied()
+                .filter_map(S::mouse_button)
+        }
+        pub fn just_pressed(
+            &self,
+            keys: &ButtonInput<KeyCode>,
+            mouse: &ButtonInput<MouseButton>,
+            pads: &Query<&Gamepad>,
+        ) -> bool {
+            self.keys().any(|k| keys.just_pressed(k))
+                || self.mouse_buttons().any(|m| mouse.just_pressed(m))
+                || pads
+                    .iter()
+                    .any(|p| self.buttons().any(|b| p.just_pressed(b)))
+        }
+        pub fn pressed(
+            &self,
+            keys: &ButtonInput<KeyCode>,
+            mouse: &ButtonInput<MouseButton>,
+            pads: &Query<&Gamepad>,
+        ) -> bool {
+            self.keys().any(|k| keys.pressed(k))
+                || self.mouse_buttons().any(|m| mouse.pressed(m))
+                || pads.iter().any(|p| self.buttons().any(|b| p.pressed(b)))
+        }
     }
 
     /// The device whose glyphs the legend is drawing.
@@ -399,9 +381,6 @@ mod overlay {
     #[derive(Component)]
     pub struct HintGlyphFor(Device);
 
-    // Sized so the biggest legend (GCR's foot context — `FOOT_ROWS` plus a row per
-    // `GCR_CHORDS` entry) wraps to TWO ≤Vh(70) columns at 1280x720 — 30px rows, 16
-    // per column; at 30px chips it wrapped to three and the third ran off the panel.
     const GLYPH_PX: f32 = 24.0;
 
     pub const PAD_STICK_DEADZONE: f32 = 0.15;
@@ -454,12 +433,7 @@ mod overlay {
     ) {
         parent
             .spawn((
-                // Wrap into extra columns against a viewport-relative height cap: the
-                // chord registry made legends long (a row per chord entry on top of
-                // the context rows, rl#330), and a single column overflows the
-                // 92%-capped overlay — silently, since flex neither scrolls nor clips
-                // visibly. Vh, not Percent: the overlay parent is content-sized, so a
-                // percent max-height resolves to auto and never triggers the wrap.
+                // A percentage height on a content-sized parent would never trigger wrapping.
                 Node {
                     display: if visible {
                         Display::Flex
@@ -631,6 +605,7 @@ mod overlay {
 
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     pub fn update_controls_ui<S: ControlInput>(
+        mouse: Res<ButtonInput<MouseButton>>,
         keys: Res<ButtonInput<KeyCode>>,
         gamepads: Query<&Gamepad>,
         device: Res<ActiveDevice>,
@@ -654,7 +629,9 @@ mod overlay {
         >,
         mut headings: Query<&mut Text, With<ContextHeading>>,
     ) {
-        let revealed = pressed::<S>(S::reveal_action(), &keys, &gamepads);
+        let revealed = binding::<S>(S::reveal_action())
+            .unwrap()
+            .pressed(&keys, &mouse, &gamepads);
         revealed_out.0 = revealed;
 
         if let Ok(mut node) = overlay.single_mut() {
@@ -715,6 +692,5 @@ pub use overlay::PAD_STICK_DEADZONE;
 #[cfg(feature = "render")]
 pub use overlay::{
     ActiveContext, ActiveDevice, ControlInput, ControlsOverlayPlugin, ControlsOverlayRoot,
-    ControlsRevealed, gamepad_buttons_for, just_pressed, key_codes_for, pressed, spawn_controls_ui,
-    track_active_device, update_controls_ui,
+    ControlsRevealed, spawn_controls_ui, track_active_device, update_controls_ui,
 };

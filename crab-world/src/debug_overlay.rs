@@ -74,19 +74,12 @@ impl Plugin for DebugOverlayPlugin {
             .add_systems(
                 Update,
                 (
-                    toggle,
                     apply_visibility.run_if(resource_changed::<DebugOverlay>),
                     record_sample,
                     (update_fps_text, update_graph).run_if(|o: Res<DebugOverlay>| o.visible),
                 )
                     .chain(),
             );
-    }
-}
-
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut overlay: ResMut<DebugOverlay>) {
-    if keys.just_pressed(KeyCode::F3) {
-        overlay.visible = !overlay.visible;
     }
 }
 

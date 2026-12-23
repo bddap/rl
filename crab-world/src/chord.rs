@@ -173,36 +173,12 @@ impl ChordCapture {
 #[cfg(feature = "render")]
 mod glue {
     use super::*;
-    use crate::controls::ControlScheme;
+    use crate::controls::{ControlInput, ControlScheme, binding};
     use bevy::prelude::*;
 
-    /// The chord modifier, fixed game-wide (rl#330): X held on pad,
-    /// right-click held on kb/m. One source — surfaces read these, never re-declare.
-    pub const CHORD_MODIFIER_PAD: GamepadButton = GamepadButton::West;
-    pub const CHORD_MODIFIER_MOUSE: MouseButton = MouseButton::Right;
-
-    fn pad_dir(b: GamepadButton) -> Option<ChordDir> {
-        match b {
-            GamepadButton::DPadUp => Some(ChordDir::Up),
-            GamepadButton::DPadDown => Some(ChordDir::Down),
-            GamepadButton::DPadLeft => Some(ChordDir::Left),
-            GamepadButton::DPadRight => Some(ChordDir::Right),
-            _ => None,
-        }
-    }
-
-    /// The kb code-entry key for a direction — THE WASD↔dir map ([`key_dir`] is its
-    /// inverse); scripted evidence input synthesizes presses through it.
-    pub fn dir_key(d: ChordDir) -> KeyCode {
-        match d {
-            ChordDir::Up => KeyCode::KeyW,
-            ChordDir::Down => KeyCode::KeyS,
-            ChordDir::Left => KeyCode::KeyA,
-            ChordDir::Right => KeyCode::KeyD,
-        }
-    }
-
-    fn key_dir(k: KeyCode) -> Option<ChordDir> {
+    fn direction<S: ControlInput>(
+        matches: impl Fn(&crate::controls::Binding<S>) -> bool,
+    ) -> Option<ChordDir> {
         [
             ChordDir::Up,
             ChordDir::Down,
@@ -210,7 +186,7 @@ mod glue {
             ChordDir::Right,
         ]
         .into_iter()
-        .find(|&d| dir_key(d) == k)
+        .find(|&dir| matches(binding::<S>(S::direction(dir)).unwrap()))
     }
 
     /// A surface's live chord state: the capture plus the command the just-finished
@@ -336,23 +312,25 @@ mod glue {
 
     /// Drive the capture from the real inputs, once per frame in `PreUpdate` (after
     /// bevy's input update, before every dispatch system in `Update`).
-    pub fn capture_chords<S: ControlScheme>(
+    pub fn capture_chords<S: ControlInput>(
         keys: Res<ButtonInput<KeyCode>>,
         mouse: Res<ButtonInput<MouseButton>>,
         pads: Query<&Gamepad>,
         mut chords: ResMut<Chords<S>>,
     ) {
-        let modifier = held_or_tapped(&mouse, CHORD_MODIFIER_MOUSE)
+        let command = binding::<S>(S::chord_modifier()).unwrap();
+        let modifier = command.mouse_buttons().any(|b| held_or_tapped(&mouse, b))
+            || command.keys().any(|k| held_or_tapped(&keys, k))
             || pads
                 .iter()
-                .any(|gp| gp.pressed(CHORD_MODIFIER_PAD) || gp.just_pressed(CHORD_MODIFIER_PAD));
+                .any(|gp| command.buttons().any(|b| held_or_tapped(gp.digital(), b)));
         let taps = keys
             .get_just_pressed()
-            .filter_map(|&k| key_dir(k))
-            .chain(
-                pads.iter()
-                    .flat_map(|gp| gp.get_just_pressed().filter_map(|&b| pad_dir(b))),
-            )
+            .filter_map(|&k| direction::<S>(|b| b.keys().any(|key| key == k)))
+            .chain(pads.iter().flat_map(|gp| {
+                gp.get_just_pressed()
+                    .filter_map(|&button| direction::<S>(|b| b.buttons().any(|p| p == button)))
+            }))
             .collect::<Vec<_>>();
         let was_live = chords.capture.capturing();
         let prev_depth = chords.capture.entered().map_or(0, <[_]>::len);
@@ -381,7 +359,7 @@ mod glue {
     /// The one wiring of chord input onto an app: the resource plus the capture system.
     /// The registry comes from the scheme itself ([`ControlScheme::chords`]), so every
     /// install site of a surface wires the same table by construction.
-    pub fn install_chords<S: ControlScheme>(app: &mut App) {
+    pub fn install_chords<S: ControlInput>(app: &mut App) {
         app.init_resource::<Chords<S>>().add_systems(
             PreUpdate,
             capture_chords::<S>.after(bevy::input::InputSystems),
@@ -431,21 +409,18 @@ mod glue {
         #[test]
         fn a_sub_frame_modifier_tap_still_reads_as_down() {
             let mut input = ButtonInput::<MouseButton>::default();
-            input.press(CHORD_MODIFIER_MOUSE);
-            input.release(CHORD_MODIFIER_MOUSE);
-            assert!(!input.pressed(CHORD_MODIFIER_MOUSE));
-            assert!(held_or_tapped(&input, CHORD_MODIFIER_MOUSE));
+            input.press(MouseButton::Right);
+            input.release(MouseButton::Right);
+            assert!(!input.pressed(MouseButton::Right));
+            assert!(held_or_tapped(&input, MouseButton::Right));
             input.clear();
-            assert!(!held_or_tapped(&input, CHORD_MODIFIER_MOUSE));
+            assert!(!held_or_tapped(&input, MouseButton::Right));
         }
     }
 }
 
 #[cfg(feature = "render")]
-pub use glue::{
-    CHORD_MODIFIER_MOUSE, CHORD_MODIFIER_PAD, Chords, capture_chords, dir_key, install_chords,
-    reset_chords,
-};
+pub use glue::{Chords, capture_chords, install_chords, reset_chords};
 
 #[cfg(test)]
 mod tests {

@@ -86,8 +86,8 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 |---|---|---|
 | Menu navigation | `gather_menu_inputs`, Solo, click focus and chooser cycle tests | Keep click, keys, stick and d-pad navigation so joining needs no mouse. |
 | Device hints and legend | Tab or View, `ControlsOverlayPlugin`, reveal and glyph tests | Keep device-specific help because the same button has different jobs on foot and aboard. |
-| Context dispatch | `GcrControls`, `gather_input`, `flight_binding_order_is_canonical` | Rework in **Context bindings** because ship thrust consumes plane slots and mouse extract bypasses its binding. |
-| Ship lift and roll | `ShipLift` and `ShipRoll` have no keyboard bindings, confirmed by the binding rows and `flight_control` | Rework in **Ship keys** so keyboard pilots can rise and roll too. |
+| Context dispatch | `GcrControls`, `gather_input`, rebind tests | Keep named directions and device inputs with their prompts so changing a cockpit binding cannot change the other craft. |
+| Ship lift and roll | Lift and roll directions have no keyboard bindings, confirmed by the binding rows and `flight_control` | Rework in **Ship keys** so keyboard pilots can rise and roll too. |
 | Held command entry | #330, `GCR_CHORDS`, Solo, `code_buffers_while_held` | Cut in **Cut chord codes** because typing suppresses WASD and d-pad motion (sticks stay live) and execution waits for release. |
 | Discovery tree | #358 and #380, `chord_map::MapTree`, discovered-only and nested-circle tests | Cut in **Remove discovery** because finding an emergency action by guessing paths delays the first save. |
 | Saved and shared codes | #398, `DiscoveredCodes`, Pair, reload and remote-only tests | Cut in **Remove code state** because local saves and snapshot payloads exist only to populate that tree. |

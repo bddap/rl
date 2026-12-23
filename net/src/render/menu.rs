@@ -8,8 +8,8 @@ use bevy_egui::{
 use super::AppPhase;
 use super::app::RoundOver;
 use super::driver::PendingRound;
-use crate::controls::{Action, GcrControls};
-use crab_world::controls::{ControlsRevealed, just_pressed};
+use crate::controls::{Action, BINDINGS, GcrContext, GcrControls, context_binding};
+use crab_world::controls::{Binding, ControlsRevealed};
 
 use crate::menu::{
     self, ChooserItem, DisconnectedItem, EndpointId, Formation, LobbyItem, MenuAction, MenuInput,
@@ -146,6 +146,7 @@ fn menu_screen(
     phase: Res<State<AppPhase>>,
     mut next: ResMut<NextState<AppPhase>>,
     keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     gamepads: Query<&Gamepad>,
     revealed: Res<ControlsRevealed>,
     mut exit: MessageWriter<AppExit>,
@@ -172,7 +173,14 @@ fn menu_screen(
 
     let lobby_len = state.forming.as_ref().map(|f| f.lobby_len()).unwrap_or(0);
 
-    let inputs = gather_menu_inputs(&keys, &gamepads, typing, &mut state.stick_latched);
+    let inputs = gather_menu_inputs(
+        &BINDINGS,
+        &mouse,
+        &keys,
+        &gamepads,
+        typing,
+        &mut state.stick_latched,
+    );
     for input in inputs {
         let action = state.nav.step(input, lobby_len);
         if apply_action(action, &mut state, &mut pending, &mut next, &mut exit) {
@@ -218,7 +226,9 @@ fn menu_screen(
     Ok(())
 }
 
-fn gather_menu_inputs(
+pub(super) fn gather_menu_inputs(
+    rows: &[Binding<GcrControls>],
+    mouse: &ButtonInput<MouseButton>,
     keys: &ButtonInput<KeyCode>,
     gamepads: &Query<&Gamepad>,
     typing: bool,
@@ -232,19 +242,20 @@ fn gather_menu_inputs(
         return Vec::new();
     }
 
-    // Keys and buttons resolve from the one binding table (rl#117) — the same rows the
-    // controls HUD renders for GcrContext::Menu, so poll and legend can't drift.
-    let mut up = just_pressed::<GcrControls>(Action::MenuUp, keys, gamepads);
-    let mut down = just_pressed::<GcrControls>(Action::MenuDown, keys, gamepads);
-    let confirm = just_pressed::<GcrControls>(Action::MenuConfirm, keys, gamepads);
-    let back = just_pressed::<GcrControls>(Action::MenuBack, keys, gamepads);
-
-    // The stick is analog — read via its own axis API with a latch, like every stick.
+    let row = |action| context_binding(rows, GcrContext::Menu, action);
+    let tapped = |action| row(action).just_pressed(keys, mouse, gamepads);
+    let mut up = tapped(Action::MenuUp);
+    let mut down = tapped(Action::MenuDown);
+    let confirm = tapped(Action::MenuConfirm);
+    let back = tapped(Action::MenuBack);
     let mut stick_y = 0.0f32;
     for gp in gamepads.iter() {
-        let y = gp.left_stick().y;
-        if y.abs() > stick_y.abs() {
-            stick_y = y;
+        let positive = row(Action::MenuUp).stick(gp).y.max(0.);
+        let negative = row(Action::MenuDown).stick(gp).y.min(0.);
+        for y in [positive, negative] {
+            if y.abs() > stick_y.abs() {
+                stick_y = y;
+            }
         }
     }
     const NAV_THRESH: f32 = 0.6;

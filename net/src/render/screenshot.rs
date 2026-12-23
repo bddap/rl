@@ -269,11 +269,24 @@ fn drive_chord_script(
         .holds
         .iter()
         .any(|&(from, to)| frame >= from && to.is_none_or(|r| frame < r));
+    use crab_world::controls::{ControlInput, binding};
+    let modifier = binding::<GcrControls>(GcrControls::chord_modifier())
+        .unwrap()
+        .mouse_buttons()
+        .next()
+        .unwrap();
+    let dir_key = |dir| {
+        binding::<GcrControls>(GcrControls::direction(dir))
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+    };
     if held {
         // Idempotent while already pressed — just_pressed fires only on the edge.
-        mouse.press(crab_world::chord::CHORD_MODIFIER_MOUSE);
-    } else if mouse.pressed(crab_world::chord::CHORD_MODIFIER_MOUSE) {
-        mouse.release(crab_world::chord::CHORD_MODIFIER_MOUSE);
+        mouse.press(modifier);
+    } else if mouse.pressed(modifier) {
+        mouse.release(modifier);
     }
     // Releases strictly before presses: for back-to-back same-key taps (frames N and
     // N+1 — Quit's ^^ opener) the N+1 press must land on a released key regardless
@@ -281,12 +294,12 @@ fn drive_chord_script(
     // capture silently holds a PREFIX of the typed code.
     for &(at, dir) in &script.taps {
         if script.frame == at + 1 {
-            keys.release(crab_world::chord::dir_key(dir));
+            keys.release(dir_key(dir));
         }
     }
     for &(at, dir) in &script.taps {
         if script.frame == at {
-            keys.press(crab_world::chord::dir_key(dir));
+            keys.press(dir_key(dir));
         }
     }
 }

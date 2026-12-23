@@ -71,9 +71,12 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
     // no Update reader ever sees a menu-phase capture).
     app.add_systems(
         PreUpdate,
-        crab_world::chord::reset_chords::<GcrControls>
-            .after(crab_world::chord::capture_chords::<GcrControls>)
-            .run_if(not(in_state(AppPhase::Playing))),
+        (
+            crab_world::chord::reset_chords::<GcrControls>.run_if(not(in_state(AppPhase::Playing))),
+            toggle_debug_overlay,
+        )
+            .chain()
+            .after(crab_world::chord::capture_chords::<GcrControls>),
     );
 
     app.init_non_send::<PendingRound>()
@@ -124,12 +127,14 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
         )
         .add_systems(
             Update,
-            (grab_cursor, quit_game, toggle_debug_overlay).run_if(in_state(AppPhase::Playing)),
+            (grab_cursor, quit_game).run_if(in_state(AppPhase::Playing)),
         )
         .add_systems(
             Update,
             (
-                sync_controls_context.run_if(in_state(AppPhase::Playing)),
+                sync_controls_context
+                    .after(drive_client_sim)
+                    .run_if(in_state(AppPhase::Playing)),
                 sync_menu_controls_context.run_if(not(in_state(AppPhase::Playing))),
             )
                 .before(update_controls_ui::<GcrControls>),
@@ -214,13 +219,18 @@ pub(super) fn install_craft_physics(app: &mut App) {
     super::physics_pump::park_fixed_auto_pump(app);
 }
 
-/// The rl#326 F3 overlay, reachable from the controller: GCR runs on a TV where no
-/// keyboard is at hand when the game turns slideshow (rl#331).
 fn toggle_debug_overlay(
+    context: Res<ActiveContext<GcrControls>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    pads: Query<&Gamepad>,
     chords: Res<crab_world::chord::Chords<GcrControls>>,
     mut overlay: ResMut<crab_world::debug_overlay::DebugOverlay>,
 ) {
-    if chords.executed(controls::Action::ToggleDebugOverlay) {
+    if controls::context_binding(&controls::BINDINGS, context.get(), Action::Performance)
+        .just_pressed(&keys, &mouse, &pads)
+        || chords.executed(Action::ToggleDebugOverlay)
+    {
         overlay.visible = !overlay.visible;
     }
 }

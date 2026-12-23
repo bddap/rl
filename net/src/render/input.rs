@@ -40,6 +40,7 @@ pub(super) fn gather_input(
     mouse_motion: Res<AccumulatedMouseMotion>,
     gamepads: Query<&Gamepad>,
     time: Res<Time>,
+    vehicle: Res<super::driver::LocalVehicle>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     chords: Res<crab_world::chord::Chords<controls::GcrControls>>,
     mut pending: ResMut<PendingInput>,
@@ -55,30 +56,6 @@ pub(super) fn gather_input(
     // and must not also blip movement); the sticks stay live (analog is out of scope).
     let typing = chords.typing();
 
-    let kc = controls::key_code_for;
-    let held = |a| kc(a).is_some_and(|k| keys.pressed(k));
-
-    let mut strafe = 0.0f32;
-    let mut forward = 0.0f32;
-    if !typing {
-        forward += held(Action::MoveForward) as i32 as f32;
-        forward -= held(Action::MoveBack) as i32 as f32;
-        strafe += held(Action::StrafeRight) as i32 as f32;
-        strafe -= held(Action::StrafeLeft) as i32 as f32;
-    }
-
-    let mut action = held(Action::Extract);
-    // The on-foot movement stances (rl#355). Held-state like the axes — the sim owns
-    // the semantics (sprint scales pace, jump lifts off grounded, slide skids on
-    // momentum); a held jump auto-hops by design. `key_codes_for`, not `held`: sprint
-    // binds BOTH shifts and the first-key shorthand would drop the right one.
-    let held_any = |a| controls::key_codes_for(a).any(|k| keys.pressed(k));
-    let mut sprint = held_any(Action::Sprint);
-    let mut jump = held_any(Action::Jump);
-    let mut slide = held_any(Action::Slide);
-    // Vehicle switching and restart are chords (rl#330): one code per vehicle plus an
-    // exit code (X is de-overloaded — a bare tap does nothing), restart its own code —
-    // no direct key or button remains for any of them.
     use super::driver::VehicleRequest;
     use crab_world::vehicle::VehicleKind;
     if chords.executed(Action::BoardPlane) {
@@ -94,95 +71,140 @@ pub(super) fn gather_input(
         pending.restart = true;
     }
 
-    let mut d_yaw = 0.0f32;
-    let mut d_pitch = 0.0f32;
-
+    let ctx = match pending.vehicle {
+        Some(VehicleRequest::Board(VehicleKind::Plane)) => GcrContext::Plane,
+        Some(VehicleRequest::Board(VehicleKind::Ship)) => GcrContext::Ship,
+        Some(VehicleRequest::Exit) => GcrContext::OnFoot,
+        None => vehicle.context(),
+    };
     let grabbed = cursor
         .iter()
         .next()
         .is_some_and(|c| c.grab_mode != CursorGrabMode::None);
-    if grabbed {
-        let d = mouse_motion.delta;
-        d_yaw += d.x * MOUSE_SENS;
-        d_pitch -= d.y * MOUSE_SENS;
-    }
-
-    for gp in gamepads.iter() {
-        let pad = pad_stick_axes(gp.left_stick(), gp.right_stick(), dt);
-        strafe += pad.strafe;
-        forward += pad.forward;
-        d_yaw += pad.d_yaw;
-        d_pitch += pad.d_pitch;
-        if !typing {
-            forward += (gp.pressed(GamepadButton::DPadUp) as i32
-                - gp.pressed(GamepadButton::DPadDown) as i32) as f32;
-            strafe += (gp.pressed(GamepadButton::DPadRight) as i32
-                - gp.pressed(GamepadButton::DPadLeft) as i32) as f32;
-        }
-        action |= controls::gamepad_buttons_for(Action::Extract).any(|b| gp.pressed(b));
-        sprint |= controls::gamepad_buttons_for(Action::Sprint).any(|b| gp.pressed(b));
-        jump |= controls::gamepad_buttons_for(Action::Jump).any(|b| gp.pressed(b));
-        slide |= controls::gamepad_buttons_for(Action::Slide).any(|b| gp.pressed(b));
-    }
-    if let Some(mb) = controls::MouseInput::Left.mouse_button() {
-        action |= mouse_buttons.pressed(mb);
-    }
-
-    pending.strafe = (-strafe).clamp(-1.0, 1.0);
-    pending.forward = forward.clamp(-1.0, 1.0);
-    pending.yaw_delta -= d_yaw;
-    pending.action |= action;
-    pending.sprint |= sprint;
-    pending.jump |= jump;
-    pending.slide |= slide;
-
-    pitch.0 = (pitch.0 + d_pitch).clamp(-PITCH_LIMIT, PITCH_LIMIT);
-    yaw.0 = (yaw.0 - d_yaw).rem_euclid(std::f32::consts::TAU);
-
-    let nth_key = |a: Action, n: usize| {
-        controls::key_codes_for(a)
-            .nth(n)
-            .is_some_and(|k| keys.pressed(k))
+    let delta = if grabbed {
+        mouse_motion.delta
+    } else {
+        Vec2::ZERO
     };
-    let nth_pad = |a: Action, n: usize| controls::gamepad_buttons_for(a).nth(n);
-    let mut fi = FlightInput {
-        wasd: if typing {
-            Vec2::ZERO
+    let look = dispatch(
+        &controls::BINDINGS,
+        ctx,
+        &keys,
+        &mouse_buttons,
+        &gamepads,
+        delta,
+        dt,
+        typing,
+        &mut pending,
+        &mut flight,
+    );
+    pending.yaw_delta -= look.x;
+    pitch.0 = (pitch.0 + look.y).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    yaw.0 = (yaw.0 - look.x).rem_euclid(std::f32::consts::TAU);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch(
+    rows: &[crab_world::controls::Binding<GcrControls>],
+    ctx: GcrContext,
+    keys: &ButtonInput<KeyCode>,
+    mouse: &ButtonInput<MouseButton>,
+    pads: &Query<&Gamepad>,
+    delta: Vec2,
+    dt: f32,
+    typing: bool,
+    pending: &mut PendingInput,
+    flight: &mut FlightInput,
+) -> Vec2 {
+    use Action::*;
+    use controls::{MouseInput, context_binding};
+    let row = |action| context_binding(rows, ctx, action);
+    let held = |action| row(action).pressed(keys, mouse, pads);
+    let motion = |action| {
+        if row(action).keyboard.mouse.contains(&MouseInput::Motion) {
+            delta
         } else {
-            Vec2::new(
-                nth_key(Action::PlaneRudder, 1) as i32 as f32
-                    - nth_key(Action::PlaneRudder, 0) as i32 as f32,
-                nth_key(Action::PlaneThrottle, 0) as i32 as f32
-                    - nth_key(Action::PlaneThrottle, 1) as i32 as f32,
-            )
-        },
-        match_vel: nth_key(Action::MatchVelocity, 0),
-        ..default()
+            Vec2::ZERO
+        }
     };
-    if grabbed {
-        let d = mouse_motion.delta;
-        fi.mouse = Vec2::new(d.x, d.y) * FLIGHT_MOUSE_SENS;
+    let axis = |positive, negative| {
+        if typing {
+            0.
+        } else {
+            (held(positive) as i32 - held(negative) as i32) as f32
+        }
+    };
+    *flight = default();
+    pending.forward = 0.;
+    pending.strafe = 0.;
+    if ctx == GcrContext::OnFoot {
+        let mut forward = axis(MoveForward, MoveBack);
+        let mut strafe = axis(StrafeRight, StrafeLeft);
+        let mut look = motion(Look) * Vec2::new(MOUSE_SENS, -MOUSE_SENS);
+        for gp in pads.iter() {
+            let pad = pad_stick_axes(row(Move).stick(gp), row(Look).stick(gp), dt);
+            forward += pad.forward;
+            strafe += pad.strafe;
+            look += Vec2::new(pad.d_yaw, pad.d_pitch);
+        }
+        pending.forward = forward.clamp(-1., 1.);
+        pending.strafe = (-strafe).clamp(-1., 1.);
+        pending.action |= held(Extract);
+        pending.sprint |= held(Sprint);
+        pending.jump |= held(Jump);
+        pending.slide |= held(Slide);
+        return look;
     }
-    for gp in gamepads.iter() {
-        let l = gp.left_stick();
-        if l.length() > PAD_STICK_DEADZONE {
-            fi.left += l;
+    let stick = |action| {
+        pads.iter()
+            .map(|gp| row(action).stick(gp))
+            .filter(|v| v.length() > PAD_STICK_DEADZONE)
+            .sum()
+    };
+    let keyboard = |action| {
+        let b = row(action);
+        !typing
+            && (b.keys().any(|k| keys.pressed(k)) || b.mouse_buttons().any(|m| mouse.pressed(m)))
+    };
+    let button = |a| {
+        keyboard(a)
+            || pads
+                .iter()
+                .any(|gp| row(a).buttons().any(|p| gp.pressed(p)))
+    };
+    let analog = |action| {
+        let b = row(action);
+        let mut value = keyboard(action) as i32 as f32;
+        for gp in pads.iter() {
+            for p in b.buttons() {
+                value += gp.get(p).unwrap_or_default();
+            }
         }
-        let r = gp.right_stick();
-        if r.length() > PAD_STICK_DEADZONE {
-            fi.right += r;
+        value
+    };
+    match ctx {
+        GcrContext::Plane => {
+            flight.left = stick(PlaneAttitude);
+            flight.mouse = motion(PlaneAttitude) * FLIGHT_MOUSE_SENS;
+            flight.rt = analog(PlaneThrottle);
+            flight.lt = analog(PlaneBrake);
+            flight.lb = button(PlaneRudderLeft);
+            flight.rb = button(PlaneRudderRight);
         }
-        if let Some(b) = nth_pad(Action::PlaneThrottle, 0) {
-            fi.rt += gp.get(b).unwrap_or(0.0);
+        GcrContext::Ship => {
+            flight.left = stick(ShipThrust);
+            flight.right = stick(ShipAim);
+            flight.mouse = motion(ShipAim) * FLIGHT_MOUSE_SENS;
+            flight.wasd = Vec2::new(axis(ShipRight, ShipLeft), axis(ShipForward, ShipBack));
+            flight.rt = analog(ShipLift);
+            flight.lt = analog(ShipLower);
+            flight.lb = button(ShipRollLeft);
+            flight.rb = button(ShipRollRight);
+            flight.match_vel = held(MatchVelocity);
         }
-        if let Some(b) = nth_pad(Action::PlaneThrottle, 1) {
-            fi.lt += gp.get(b).unwrap_or(0.0);
-        }
-        fi.lb |= nth_pad(Action::PlaneRudder, 0).is_some_and(|b| gp.pressed(b));
-        fi.rb |= nth_pad(Action::PlaneRudder, 1).is_some_and(|b| gp.pressed(b));
-        fi.match_vel |= nth_pad(Action::MatchVelocity, 0).is_some_and(|b| gp.pressed(b));
+        _ => {}
     }
-    *flight = fi;
+    Vec2::ZERO
 }
 
 /// Quit is a chord (rl#330) — its code is ≥2 taps longer than every other (tested),
@@ -210,5 +232,248 @@ pub(super) fn release_cursor(mut cursor: Query<&mut CursorOptions, With<PrimaryW
     if let Ok(mut c) = cursor.single_mut() {
         c.grab_mode = CursorGrabMode::None;
         c.visible = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{Action::*, BINDINGS, GcrContext::*, Key, MouseInput, PadButton};
+    use crate::menu::MenuInput;
+    use crate::render::{
+        driver::{FlightControl, flight_control},
+        menu::gather_menu_inputs,
+    };
+    use bevy::ecs::system::SystemState;
+    use crab_world::controls::{
+        Binding,
+        Device::{Gamepad as Pad, KeyboardMouse},
+        Glyph, legend_for,
+    };
+    use crab_world::vehicle::VehicleKind;
+
+    type Row = Binding<GcrControls>;
+    fn change(rows: &mut [Row], action: Action) -> &mut Row {
+        rows.iter_mut().find(|b| b.action == action).unwrap()
+    }
+
+    #[test]
+    fn rebind_menu_foot_and_overlay_moves_the_prompt_and_the_press() {
+        let mut rows = BINDINGS;
+        change(&mut rows, MenuUp).pad.buttons = &[PadButton::DpadRight, PadButton::RightStick];
+        change(&mut rows, MoveForward).pad.buttons = &[PadButton::DpadRight];
+        change(&mut rows, StrafeRight).pad.buttons = &[PadButton::DpadUp];
+        change(&mut rows, Slide).keyboard.keys = &[Key::Tab];
+        change(&mut rows, Extract).keyboard.mouse = &[MouseInput::Middle];
+        change(&mut rows, Performance).keyboard.keys = &[Key::V];
+        change(&mut rows, RevealControls).keyboard.keys = &[Key::C];
+        let glyphs = |ctx, device, label| {
+            legend_for(&rows, ctx, device)
+                .into_iter()
+                .find(|l| l.label == label)
+                .unwrap()
+                .glyphs
+        };
+        assert_eq!(
+            glyphs(Menu, Pad, "Up"),
+            [
+                Glyph::Label("D-right"),
+                Glyph::Icon("controls/xbox_stick_r.png")
+            ]
+        );
+        assert_eq!(glyphs(OnFoot, Pad, "Forward"), [Glyph::Label("D-right")]);
+        assert_eq!(
+            glyphs(OnFoot, KeyboardMouse, "Extract"),
+            [Glyph::Label("MMB")]
+        );
+        for ctx in [Menu, OnFoot, Plane, Ship] {
+            assert_eq!(
+                glyphs(ctx, KeyboardMouse, "Performance"),
+                [Glyph::Icon("controls/keyboard_v.png")]
+            );
+            assert_eq!(glyphs(ctx, KeyboardMouse, "Controls"), [Glyph::Label("C")]);
+        }
+        for rebound in [false, true] {
+            let mut world = World::new();
+            let mut gp = Gamepad::default();
+            gp.digital_mut().press(if rebound {
+                GamepadButton::DPadRight
+            } else {
+                GamepadButton::DPadUp
+            });
+            world.spawn(gp);
+            let mut state = SystemState::<Query<&Gamepad>>::new(&mut world);
+            let pads = state.get(&world).unwrap();
+            let mut keys = ButtonInput::default();
+            let mut mouse = ButtonInput::default();
+            mouse.press(if rebound {
+                MouseButton::Middle
+            } else {
+                MouseButton::Left
+            });
+            keys.press(if rebound { KeyCode::KeyV } else { KeyCode::F3 });
+            keys.press(if rebound { KeyCode::KeyC } else { KeyCode::Tab });
+            for ctx in [Menu, OnFoot, Plane, Ship] {
+                let row = |a| controls::context_binding(&rows, ctx, a);
+                assert_eq!(row(Performance).just_pressed(&keys, &mouse, &pads), rebound);
+                assert_eq!(row(RevealControls).pressed(&keys, &mouse, &pads), rebound);
+            }
+            let nav = gather_menu_inputs(&rows, &mouse, &keys, &pads, false, &mut false);
+            assert_eq!(nav.contains(&MenuInput::Up), rebound);
+            let mut foot = PendingInput::default();
+            dispatch(
+                &rows,
+                OnFoot,
+                &keys,
+                &mouse,
+                &pads,
+                Vec2::ZERO,
+                0.,
+                false,
+                &mut foot,
+                &mut default(),
+            );
+            assert_eq!(foot.action, rebound);
+            assert_eq!(foot.slide, !rebound);
+            assert_eq!(foot.strafe, if rebound { 0. } else { -1. });
+            assert_eq!(foot.forward, if rebound { 1. } else { 0. });
+        }
+    }
+
+    #[test]
+    fn rebind_menu_stick_moves_navigation_and_preserves_latch() {
+        let mut rows = BINDINGS;
+        change(&mut rows, MenuUp).pad.buttons = &[PadButton::RightStick];
+        for (axis, expected) in [
+            (GamepadAxis::LeftStickY, vec![]),
+            (GamepadAxis::RightStickY, vec![MenuInput::Up]),
+        ] {
+            let mut world = World::new();
+            let mut gp = Gamepad::default();
+            gp.analog_mut().set(axis, 0.9);
+            world.spawn(gp);
+            let mut state = SystemState::<Query<&Gamepad>>::new(&mut world);
+            let pads = state.get(&world).unwrap();
+            let mut latch = false;
+            let mut nav =
+                || gather_menu_inputs(&rows, &default(), &default(), &pads, false, &mut latch);
+            assert_eq!(nav(), expected);
+            assert!(nav().is_empty());
+        }
+    }
+
+    #[test]
+    fn rebind_flight_directions_independently_in_both_cockpits() {
+        let mut rows = BINDINGS;
+        change(&mut rows, PlaneThrottle).keyboard.keys = &[Key::V];
+        change(&mut rows, PlaneRudderLeft).keyboard.keys = &[Key::Shift];
+        change(&mut rows, ShipForward).keyboard.keys = &[Key::C];
+        change(&mut rows, ShipRight).keyboard.keys = &[Key::Enter];
+        change(&mut rows, ShipLift).pad.buttons = &[PadButton::LeftTrigger];
+        change(&mut rows, ShipLower).pad.buttons = &[PadButton::RightTrigger];
+        change(&mut rows, ShipRollLeft).pad.buttons = &[PadButton::RightBumper];
+        change(&mut rows, ShipRollRight).pad.buttons = &[PadButton::LeftBumper];
+        change(&mut rows, PlaneAttitude).pad.buttons = &[PadButton::RightStick];
+        change(&mut rows, PlaneAttitude).keyboard.mouse = &[];
+        for (ctx, device, label, glyph) in [
+            (
+                Plane,
+                KeyboardMouse,
+                "Throttle",
+                Glyph::Icon("controls/keyboard_v.png"),
+            ),
+            (Plane, KeyboardMouse, "Rudder left", Glyph::Label("Shift")),
+            (
+                Plane,
+                Pad,
+                "Pitch / roll",
+                Glyph::Icon("controls/xbox_stick_r.png"),
+            ),
+            (Ship, KeyboardMouse, "Thrust forward", Glyph::Label("C")),
+            (Ship, KeyboardMouse, "Thrust right", Glyph::Label("Enter")),
+            (Ship, Pad, "Thrust up", Glyph::Label("LT")),
+            (Ship, Pad, "Roll left", Glyph::Label("RB")),
+        ] {
+            let lines = legend_for(&rows, ctx, device);
+            assert_eq!(
+                lines.iter().find(|l| l.label == label).unwrap().glyphs,
+                [glyph]
+            );
+        }
+        assert!(
+            !legend_for(&rows, Plane, KeyboardMouse)
+                .iter()
+                .any(|l| l.label == "Pitch / roll")
+        );
+        let sample = |ctx, keys: &[KeyCode], gp: Gamepad, delta| {
+            let mut world = World::new();
+            world.spawn(gp);
+            let mut state = SystemState::<Query<&Gamepad>>::new(&mut world);
+            let mut down = ButtonInput::default();
+            for &k in keys {
+                down.press(k);
+            }
+            let mut flight = FlightInput::default();
+            let mut foot = PendingInput::default();
+            dispatch(
+                &rows,
+                ctx,
+                &down,
+                &default(),
+                &state.get(&world).unwrap(),
+                delta,
+                0.,
+                false,
+                &mut foot,
+                &mut flight,
+            );
+            assert!(!foot.slide && !foot.sprint && !foot.action);
+            assert_eq!(foot.forward, 0.);
+            flight
+        };
+        let mut pad = Gamepad::default();
+        pad.analog_mut().set(GamepadButton::LeftTrigger2, 0.625);
+        pad.digital_mut().press(GamepadButton::RightTrigger);
+        let fi = sample(Ship, &[KeyCode::KeyC], pad, Vec2::ZERO);
+        let FlightControl::Ship(ship) = flight_control(VehicleKind::Ship, &fi) else {
+            unreachable!()
+        };
+        assert_eq!(ship.thrust, Vec3::new(0., 0.625, 1.));
+        assert_eq!(ship.roll, 1.);
+        let mut pad = Gamepad::default();
+        pad.analog_mut().set(GamepadButton::RightTrigger2, 0.375);
+        pad.digital_mut().press(GamepadButton::LeftTrigger);
+        let fi = sample(Ship, &[KeyCode::NumpadEnter], pad, Vec2::ZERO);
+        let FlightControl::Ship(ship) = flight_control(VehicleKind::Ship, &fi) else {
+            unreachable!()
+        };
+        assert_eq!(ship.thrust, Vec3::new(-1., -0.375, 0.));
+        assert_eq!(ship.roll, -1.);
+        let mut pad = Gamepad::default();
+        pad.analog_mut().set(GamepadAxis::RightStickY, 0.5);
+        let fi = sample(Plane, &[KeyCode::KeyV, KeyCode::ShiftRight], pad, Vec2::ONE);
+        let FlightControl::Plane(plane) = flight_control(VehicleKind::Plane, &fi) else {
+            unreachable!()
+        };
+        assert_eq!(plane.throttle_trim, 1.);
+        assert_eq!(plane.yaw, 1.);
+        assert_eq!(plane.pitch, -0.25);
+        assert_eq!(plane.roll, 0.);
+        let fi = sample(
+            Ship,
+            &[KeyCode::KeyW, KeyCode::KeyD, KeyCode::KeyV],
+            default(),
+            Vec2::ONE,
+        );
+        assert_eq!(fi.wasd, Vec2::ZERO);
+        assert_ne!(fi.mouse, Vec2::ZERO);
+        let fi = sample(
+            Plane,
+            &[KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyC],
+            default(),
+            Vec2::ZERO,
+        );
+        assert_eq!(fi.rt, 0.);
+        assert!(!fi.lb);
     }
 }
