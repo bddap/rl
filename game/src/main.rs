@@ -34,4 +34,24 @@ mod tests {
         use clap::CommandFactory;
         Cli::command().debug_assert();
     }
+
+    #[test]
+    fn screenshot_commands_reject_chord_options() {
+        for command in ["fp-screenshot", "net-screenshot"] {
+            for option in [
+                "--chord-hold-at=1",
+                "--chord-release-at=5",
+                "--chord-taps=2:U",
+                "--chord-holds=7:9",
+                "--chord-map-file=map",
+            ] {
+                let result = Cli::try_parse_from(["game", command, option]);
+                assert_eq!(
+                    result.err().map(|e| e.kind()),
+                    Some(clap::error::ErrorKind::UnknownArgument),
+                    "{command} {option}"
+                );
+            }
+        }
+    }
 }

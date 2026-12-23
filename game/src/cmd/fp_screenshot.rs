@@ -5,7 +5,7 @@ use net_proto::sim::PlayerId;
 
 use crab_world::RenderArgs;
 
-use super::shared::{ChordScriptArgs, MATCH_SEED, parse_hold};
+use super::shared::MATCH_SEED;
 
 #[derive(Parser)]
 pub(crate) struct Args {
@@ -40,9 +40,6 @@ pub(crate) struct Args {
     #[arg(long)]
     debug_overlay: bool,
 
-    #[command(flatten)]
-    chord: ChordScriptArgs,
-
     /// Capture this many frames as `<out-stem>.NNNN.png` instead of one shot —
     /// evidence clips (assemble with ffmpeg).
     #[arg(long)]
@@ -66,15 +63,15 @@ pub(crate) struct Args {
     /// Hold JUMP over these on-foot frame windows, `from:to` pairs comma-separated
     /// (`to` empty = into the shot) — jump-feel evidence (rl#367): a short window
     /// taps, a long window rides the hold-to-float rise.
-    #[arg(long, value_delimiter = ',')]
-    jump_holds: Vec<String>,
+    #[arg(long, value_delimiter = ',', value_parser = parse_hold)]
+    jump_holds: Vec<(u64, Option<u64>)>,
     /// Hold SPRINT over these on-foot frame windows, same `from:to` shape — slide
     /// evidence (rl#368): the skid only enters above sprint pace.
-    #[arg(long, value_delimiter = ',')]
-    sprint_holds: Vec<String>,
+    #[arg(long, value_delimiter = ',', value_parser = parse_hold)]
+    sprint_holds: Vec<(u64, Option<u64>)>,
     /// Hold SLIDE over these on-foot frame windows, same `from:to` shape (rl#368).
-    #[arg(long, value_delimiter = ',')]
-    slide_holds: Vec<String>,
+    #[arg(long, value_delimiter = ',', value_parser = parse_hold)]
+    slide_holds: Vec<(u64, Option<u64>)>,
 
     /// Tap round-RESTART at these frames (comma-separated) — each restart draws the
     /// next rl#305 layout off the seed's stream, so a sighting anchored to
@@ -95,6 +92,23 @@ pub(crate) struct Args {
     /// Uniform ± bound, in ms, on each modeled frame delta (needs --frame-hz).
     #[arg(long, default_value_t = 0.0)]
     frame_jitter_ms: f64,
+}
+
+fn parse_hold(spec: &str) -> Result<(u64, Option<u64>)> {
+    let (from, to) = spec
+        .split_once(':')
+        .ok_or_else(|| anyhow::anyhow!("hold {spec:?} is not from:to"))?;
+    let from: u64 = from.parse()?;
+    let to = if to.is_empty() {
+        None
+    } else {
+        let to: u64 = to.parse()?;
+        if to <= from {
+            anyhow::bail!("hold {spec:?} must end after it starts");
+        }
+        Some(to)
+    };
+    Ok((from, to))
 }
 
 pub(crate) fn run(args: Args) -> Result<()> {
@@ -119,17 +133,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
         || !args.slide_holds.is_empty()
         || !args.restart_taps.is_empty()
     {
-        let parse_holds = |specs: &[String]| {
-            specs
-                .iter()
-                .map(|spec| parse_hold(spec))
-                .collect::<Result<Vec<_>>>()
-        };
         app.insert_resource(
             render::PilotScript::new(actions, args.walk_at)
-                .with_jump_holds(parse_holds(&args.jump_holds)?)
-                .with_sprint_holds(parse_holds(&args.sprint_holds)?)
-                .with_slide_holds(parse_holds(&args.slide_holds)?)
+                .with_jump_holds(args.jump_holds)
+                .with_sprint_holds(args.sprint_holds)
+                .with_slide_holds(args.slide_holds)
                 .with_park(args.pilot_park)
                 .with_restart_taps(args.restart_taps),
         );
@@ -141,7 +149,31 @@ pub(crate) fn run(args: Args) -> Result<()> {
             args.seed,
         ));
     }
-    args.chord.apply(&mut app)?;
     app.run();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stance_windows_accept_ranges_and_open_ends() {
+        let args = Args::try_parse_from([
+            "fp-screenshot",
+            "--jump-holds",
+            "1:3,7:",
+            "--sprint-holds",
+            "2:",
+            "--slide-holds",
+            "4:6",
+        ])
+        .unwrap();
+        assert_eq!(args.jump_holds, [(1, Some(3)), (7, None)]);
+        assert_eq!(args.sprint_holds, [(2, None)]);
+        assert_eq!(args.slide_holds, [(4, Some(6))]);
+        for invalid in ["1", "2:2", "3:2", "4:x"] {
+            assert!(Args::try_parse_from(["fp-screenshot", "--jump-holds", invalid]).is_err());
+        }
+    }
 }

@@ -4,7 +4,7 @@ use net::{net_loop, render};
 
 use crab_world::RenderArgs;
 
-use super::shared::{ChordScriptArgs, MATCH_SEED, parse_join_dial};
+use super::shared::{MATCH_SEED, parse_join_dial};
 
 #[derive(Parser)]
 pub(crate) struct Args {
@@ -36,10 +36,6 @@ pub(crate) struct Args {
     /// From this frame on, the scripted pilot walks a gentle arc on foot.
     #[arg(long, value_name = "FRAME", value_parser = clap::value_parser!(u64).range(1..))]
     pilot_walk_at: Option<u64>,
-    // Scripted chord entry + map save (rl#398): drives the combo map on either peer of
-    // a two-peer run — the joined-client's-map repro/evidence surface.
-    #[command(flatten)]
-    chord: ChordScriptArgs,
 }
 
 pub(crate) fn run(args: Args) -> Result<()> {
@@ -77,7 +73,6 @@ pub(crate) fn run(args: Args) -> Result<()> {
     if !actions.is_empty() || args.pilot_walk_at.is_some() {
         app.insert_resource(render::PilotScript::new(actions, args.pilot_walk_at));
     }
-    args.chord.apply(&mut app)?;
     app.run();
     Ok(())
 }

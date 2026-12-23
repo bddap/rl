@@ -19,9 +19,7 @@
 //!   discovered room's command label once its circle is big enough to read as a place.
 //!
 //! Rendering is a CPU-painted canvas ([`Canvas`] → `Image` → UI node) plus a pooled set
-//! of UI text labels — no egui (the offscreen evidence app has none) and no gizmos (no
-//! 2D camera), so the same path draws in the windowed client and in fp-screenshot
-//! evidence captures. Geometry runs in f64: node radii shrink exponentially with code
+//! of UI text labels. Geometry runs in f64: node radii shrink exponentially with code
 //! depth, and with uncapped codes f32 loses the child offsets to rounding around
 //! depth 14.
 
@@ -66,9 +64,7 @@ fn code_to_str(code: &[ChordDir]) -> String {
         .collect()
 }
 
-/// THE `UDLR`-letters ↔ code codec (save files, CLI tap specs) — the one alphabet;
-/// parse callers elsewhere (fp-screenshot) go through this, never a second match.
-pub fn code_from_str(s: &str) -> Option<Vec<ChordDir>> {
+fn code_from_str(s: &str) -> Option<Vec<ChordDir>> {
     s.trim()
         .chars()
         .map(|c| match c {
@@ -585,8 +581,6 @@ struct ChordMapPanel;
 #[derive(Component)]
 struct ChordMapLabel;
 
-/// One wiring for every GCR surface that shows the map (windowed + offscreen
-/// evidence). `save` is the discovered-set file; `None` runs unpersisted.
 pub fn install(app: &mut App, save: Option<PathBuf>) {
     app.insert_resource(DiscoveredCodes::load(save))
         .init_resource::<ChordMapState>()

@@ -150,7 +150,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Live screenshot | `live_screenshot`, #405, F12 or both stick clicks, target consistency test | Keep asynchronous PNG output and confirmation for reporting a miss without blocking the next input. |
 | Local scene replay | `game fp-screenshot --help`, Tree exposes seed, pack, stance windows, restart, camera, clock jitter and frame sequences | Keep controlled motion and framing for exact comparisons. |
 | Network scene replay | `game net-screenshot --help`, Tree requires a joined round and exposes pilot scripting | Keep the remote view to catch divergent craft poses. |
-| Scripted command entry | `ChordScriptArgs` on both tools, Tree and CLI schema test | Cut in **Remove code scripts** because synthetic direction taps and save overrides only exercise the retiring map. |
+| Scripted command entry | `fp-screenshot` and `net-screenshot`, CLI rejection test | Retired in **Remove code scripts** because synthetic direction taps and save overrides only exercised the command map. |
 | Flight scripting | `--pilot-action FRAME:ACTION` in both screenshot tools, `gather_input` | Keep explicit plane, ship and exit requests so a replay can reproduce the same switches as window input. |
 | Frame metrics | `frametime`, one-second flush, percentile and backpressure tests | Keep bounded snapshots to compare frame pacing without blocking play. |
 | Optional telemetry | `otel::init`, export filter test and CLI help | Keep opt-in logs and metrics for diagnosing a remote session without requiring a collector to play. |

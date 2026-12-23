@@ -61,17 +61,9 @@ fn offscreen_app_scaffold(moon: crab_world::moon::Moon) -> App {
 /// already installed — shared by both builders so the capture path can't drift.
 fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
     app.add_plugins(crab_world::controls::ControlsOverlayPlugin::<GcrControls>::default());
-    crab_world::chord::install_chords::<GcrControls>(app);
-    // The rl#358 combo map, unpersisted by default — an evidence shot must never
-    // write the real save; `--chord-map-file` overrides the resource after build.
-    super::chord_map::install(app, None);
-    app.add_systems(
-        PreUpdate,
-        drive_chord_script
-            .after(bevy::input::InputSystems)
-            .before(crab_world::chord::capture_chords::<GcrControls>),
-    );
-    app.insert_resource(cfg)
+    app.init_resource::<crab_world::chord::Chords<GcrControls>>()
+        .insert_resource(super::chord_map::DiscoveredCodes::load(None))
+        .insert_resource(cfg)
         .init_resource::<ShotProgress>()
         .add_systems(Startup, (spawn_world, spawn_offscreen_camera))
         .add_systems(
@@ -145,90 +137,6 @@ fn drive_frame_dt(
     *strategy = bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
         (1.0 / m.hz + jitter_s).max(1e-4),
     ));
-}
-
-/// Scripted chord entry for evidence shots (rl#330 stage 3): synthesizes the kb chord
-/// modifier hold (right mouse) and WASD code taps into the REAL `ButtonInput`
-/// resources, upstream of `capture_chords` — the shot exercises the live capture,
-/// menu-filtering, and dispatch path, not a UI fork.
-#[derive(Resource, Clone)]
-pub struct ChordScript {
-    /// Modifier hold windows `(from, to)`; `to = None` holds into the shot. Multiple
-    /// windows let one clip enter SEVERAL codes (release executes each) — the rl#358
-    /// map-growth evidence needs back-to-back discoveries.
-    holds: Vec<(u64, Option<u64>)>,
-    /// (frame, direction) code taps; each key is pressed for exactly one frame.
-    taps: Vec<(u64, crab_world::chord::ChordDir)>,
-    frame: u64,
-}
-
-impl ChordScript {
-    pub fn new(
-        hold_from: u64,
-        release_at: Option<u64>,
-        taps: Vec<(u64, crab_world::chord::ChordDir)>,
-    ) -> Self {
-        Self {
-            holds: vec![(hold_from, release_at)],
-            taps,
-            frame: 0,
-        }
-    }
-
-    /// Additional modifier hold windows beyond the first.
-    pub fn with_holds(mut self, holds: Vec<(u64, Option<u64>)>) -> Self {
-        self.holds.extend(holds);
-        self
-    }
-}
-
-fn drive_chord_script(
-    script: Option<ResMut<ChordScript>>,
-    mut mouse: ResMut<ButtonInput<MouseButton>>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
-) {
-    let Some(mut script) = script else {
-        return;
-    };
-    script.frame += 1;
-    let frame = script.frame;
-    let held = script
-        .holds
-        .iter()
-        .any(|&(from, to)| frame >= from && to.is_none_or(|r| frame < r));
-    use crab_world::controls::{ControlInput, binding};
-    let modifier = binding::<GcrControls>(GcrControls::chord_modifier())
-        .unwrap()
-        .mouse_buttons()
-        .next()
-        .unwrap();
-    let dir_key = |dir| {
-        binding::<GcrControls>(GcrControls::direction(dir))
-            .unwrap()
-            .keys()
-            .next()
-            .unwrap()
-    };
-    if held {
-        // Idempotent while already pressed — just_pressed fires only on the edge.
-        mouse.press(modifier);
-    } else if mouse.pressed(modifier) {
-        mouse.release(modifier);
-    }
-    // Releases strictly before presses: for back-to-back same-key taps (frames N and
-    // N+1 — Quit's ^^ opener) the N+1 press must land on a released key regardless
-    // of spec order, or bevy's idempotent press() yields no just_pressed edge and the
-    // capture silently holds a PREFIX of the typed code.
-    for &(at, dir) in &script.taps {
-        if script.frame == at + 1 {
-            keys.release(dir_key(dir));
-        }
-    }
-    for &(at, dir) in &script.taps {
-        if script.frame == at {
-            keys.press(dir_key(dir));
-        }
-    }
 }
 
 #[derive(Resource, Clone)]
