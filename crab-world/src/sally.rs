@@ -11,13 +11,12 @@ use bevy_rapier3d::prelude::*;
 use serde::Deserialize;
 
 use crate::headless::headless_world;
-use crate::physics::PHYSICS_DT;
 use crate::terrain::TerrainGrid;
 
 /// Crab parts never collide with each other; only the world.
 pub const CRAB_GROUP: Group = Group::GROUP_2;
 
-/// One substep per tick lets the light distal links overshoot their stops by up to 20°.
+/// One substep per tick lets the light distal links overshoot their stops.
 pub const SUBSTEPS: usize = 8;
 
 const GROUND_HALF_EXTENT_M: f32 = 50.0;
@@ -37,7 +36,7 @@ pub struct SallyBone;
 /// from the biased pass's velocities: each substep the servo-loaded feet slid
 /// frictionless while their penetration was pushed out, and a crab holding its rest
 /// pose crept 4 cm in 9 s.
-fn stiffen_contacts(mut contexts: Query<&mut RapierContextSimulation>) {
+pub(crate) fn stiffen_contacts(mut contexts: Query<&mut RapierContextSimulation>) {
     for mut context in &mut contexts {
         let params = &mut context.integration_parameters;
         params.friction_in_bias_pass = true;
@@ -292,11 +291,6 @@ impl Skeleton {
     /// stepped, `SUBSTEPS` physics substeps per tick. Returns the bone entities.
     pub fn world(&self, at: Transform) -> (App, Vec<Entity>) {
         let mut app = headless_world(Arc::new(arena()));
-        app.insert_resource(TimestepMode::Fixed {
-            dt: PHYSICS_DT,
-            substeps: SUBSTEPS,
-        });
-        app.add_systems(PostStartup, stiffen_contacts);
         let skeleton = self.clone();
         let entities = app
             .world_mut()
@@ -527,6 +521,7 @@ mod tests {
         let (mut app, entities) = skeleton.world(Transform::from_xyz(0.0, lift, 0.0));
         for _ in 0..ticks {
             app.update();
+            assert_eq!(skeleton.limit_excess(&poses(&app, &entities)), 0.0);
         }
         (app, entities)
     }
@@ -556,7 +551,6 @@ mod tests {
         let skeleton = Skeleton::from_glb(&glb(Some([-30.0, 10.0]))).unwrap();
         let (app, entities) = settle(&skeleton, 0.05, 192);
         let poses = poses(&app, &entities);
-        assert_eq!(skeleton.limit_excess(&poses), 0.0);
         let at_a_stop = skeleton
             .hinge_angles(&poses)
             .iter()

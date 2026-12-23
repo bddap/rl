@@ -556,6 +556,7 @@ fn rescue_lost_crafts(
 /// future re-ordering — where applying the LAST piloted tick's command instead would thrust a
 /// pilotless craft.
 fn apply_vehicle_forces(
+    simulation: Single<&RapierContextSimulation>,
     controls: Res<VehicleControls>,
     mut q: Query<(&mut Vehicle, &Transform, &Velocity, &mut ExternalForce)>,
 ) {
@@ -567,7 +568,11 @@ fn apply_vehicle_forces(
         let rot = transform.rotation;
         let forward = rot * Vec3::Z;
         let up = rot * Vec3::Y;
-        let v = velocity.linear;
+        // Rapier caps speed after each substep. Braking against a larger launch
+        // velocity for the whole tick would keep accelerating past a stop.
+        let v = velocity
+            .linear
+            .clamp_length_max(simulation.integration_parameters.max_linear_velocity());
 
         vehicle.throttle =
             (vehicle.throttle + control.throttle_trim * THROTTLE_TRIM_RATE).clamp(0.0, 1.0);

@@ -186,9 +186,10 @@ live cross-play remain unverified.
 
 **Rig** — run `bash scripts/sally/sally.sh export base.glb` and
 `bash scripts/sally/sally.sh rig rig.glb` with licensed input and local outputs
-outside the asset tree. Export verification matched triangle winding. The new
-61-bone rig finished a four-second drop with 16 substeps, finite state and
-zero worst limit excess. Respect [NOTICE](../NOTICE) for all mesh derivatives.
+outside the asset tree. Export verification matched triangle winding. In a separate probe, the
+61-bone rig finished a 10 mm drop and a servo trial at eight substeps per tick.
+Both ran for 128 ticks with finite poses and zero worst limit excess.
+Respect [NOTICE](../NOTICE) for all mesh derivatives.
 Tests below used fixtures. No training run or slope verdict is implied.
 
 | Feature | Entry and evidence | Decision and reason |
@@ -197,8 +198,8 @@ Tests below used fixtures. No training run or slope verdict is implied.
 | Skin and colliders | `skeleton.md` → `rig.py` → `Skeleton::from_glb`, Rig and missing-hinge test | Keep anatomy-derived hulls and limits so the visible body can follow physical contact. |
 | Art and pose inspection | `render.py`, `compare.py`, `pose.py`, Tree and Rig entry points | Keep local mesh, hull and source comparisons to diagnose misalignment without shipping the mesh. |
 | Headless simulation | `headless_world`, parallel scoring and exact replay tests | Keep graphics-free fixture runs for repeatable iteration. |
-| Drop and contact solver | `sally-drop`, Rig, #439 and [timings](iteration.md) | Rework in **Speed up Sally** because the measured CPU cost exceeds a real-time budget. |
-| Live physics configuration | `WorldPhysicsPlugin` sets one substep and `Skeleton` installs 16, Rig and Pair | Rework in **Shared solver** so testing and live play cannot silently give a hinge different dynamics. |
+| Drop and contact solver | `sally-drop`, Rig, #439 and [timings](iteration.md) | Keep the passive drop to check joint limits independently of the controller. |
+| Live physics configuration | `WorldPhysicsPlugin` gives Rig and Pair eight substeps, friction during penetration correction and 240 Hz contacts | Keep one configuration so both schedules apply the same contact law and joint solver. |
 | Servo command filter | `eval::Env::step`, once-per-tick clamp and driver readout tests | Keep the single post-4ea38fd filter for matched controls across policies. |
 | Actor | `policy::Driver`, mirrored view, stride clock and incompatible rig tests | Keep shared appendage control because a task change need not duplicate the rig. |
 | Stand and righting | `sally-eval`, last-six-seconds and overturned tests | Keep both tasks to detect a faster actor that cannot recover or remain upright. |

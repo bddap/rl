@@ -27,9 +27,10 @@ impl bevy::app::Plugin for WorldPhysicsPlugin {
     fn build(&self, app: &mut bevy::app::App) {
         app.insert_resource(TimestepMode::Fixed {
             dt: PHYSICS_DT,
-            substeps: 1,
+            substeps: crate::sally::SUBSTEPS,
         })
         .add_plugins(RapierPhysicsPlugin::<NoUserData>::default().in_fixed_schedule())
+        .add_systems(PostStartup, crate::sally::stiffen_contacts)
         .add_systems(
             FixedUpdate,
             crate::sally::undamp_hinges

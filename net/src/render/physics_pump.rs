@@ -47,6 +47,41 @@ fn discard_parked_overstep(mut fixed: ResMut<Time<Fixed>>) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn host_steps_with_sally_contact_settings() {
+        use bevy_rapier3d::prelude::{RapierContextSimulation, TimestepMode};
+        use crab_world::physics::{PHYSICS_DT, PhysicsWorldPlugin};
+        use crab_world::terrain::TerrainGrid;
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            bevy::scene::ScenePlugin,
+        ))
+        .init_resource::<Assets<Mesh>>();
+        super::super::app::install_craft_physics(&mut app);
+        app.add_plugins(PhysicsWorldPlugin {
+            grid: std::sync::Arc::new(TerrainGrid::flat(50.0)),
+        });
+        app.update();
+        let world = app.world_mut();
+        pump_fixed_step(world);
+
+        assert!(
+            matches!(world.resource::<TimestepMode>(), TimestepMode::Fixed { dt, substeps: 8 } if *dt == PHYSICS_DT)
+        );
+        let params = &world
+            .query::<&RapierContextSimulation>()
+            .single(world)
+            .unwrap()
+            .integration_parameters;
+        assert!(params.friction_in_bias_pass);
+        assert_eq!(params.contact_softness.natural_frequency, 240.0);
+        assert_eq!(params.static_contact_softness.natural_frequency, 240.0);
+    }
+
     /// The park is EXACT (rl#298 stage 4): a marathon host accumulates unbounded
     /// wall-clock into `Time<Fixed>`'s overstep, and past the 86400 s timestep the
     /// auto-pump fires one rogue un-pumped step. The discard half must keep the
