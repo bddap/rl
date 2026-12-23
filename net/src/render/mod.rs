@@ -108,7 +108,6 @@ fn data_dir() -> Option<PathBuf> {
 }
 
 pub use app::{AppPhase, Boot, build_windowed_app};
-pub use audio::ExternalBus;
 pub use input::PilotScript;
 pub use run_game::{GameConfig, Launch, run_game};
 #[cfg(not(target_family = "wasm"))]

@@ -93,7 +93,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Saved and shared codes | #398, `DiscoveredCodes`, Pair, reload and remote-only tests | Cut in **Remove code state** because local saves and snapshot payloads exist only to populate that tree. |
 | Tap notes and resolution | #359, `instrument::frame_phrase`, pitch and cadence tests | Cut in **Remove melody** because a musical acknowledgement competes with the event it should convey. |
 | Free play | #369, `ChordCapture`, `long_codes_are_captured_whole` | Cut in **Remove free play** because unbounded phrases tie up the direction keys with no round action. |
-| World muffling | `audio::drive_muffle`, `bus_duck_lands_at_wind_rate` | Cut in **Remove ducking** because typing attenuates every outside cue to 0.22 gain under a 650 Hz filter. |
+| World audio during commands | `drive_wind`, `drive_layers` | Keep wind, footsteps and engines at their movement levels so command entry preserves speed and gait cues. |
 | Restart, exit and boarding shortcuts | `input::gather_input`, Solo and Pair | Rework in **Direct actions** so all seats can act on the first press. |
 | Quit | `quit_game`, Solo and stray-tap guard test | Rework in **Safe exit** because hiding process exit behind six taps makes it hard to leave deliberately. |
 | Performance overlay | F3 or LR, `debug_overlay`, Solo and ring cap test | Keep the FPS, simulation time and frame graph for diagnosing missed inputs. |

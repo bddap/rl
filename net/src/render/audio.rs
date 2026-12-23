@@ -25,80 +25,11 @@ use super::driver::{GameState, LocalVehicle};
 use crab_world::vehicle::VehicleKind;
 use net_proto::sim::{TICK_HZ, UNIT};
 
-/// The shared "external world" mix bus (rl#359): every diegetic outdoor sound routes
-/// its parameters through this resource instead of straight to the master mix, so
-/// one writer ([`drive_muffle`]: combo entry ducks + muffles the outside world while
-/// the chord modifier is held) can shape them all. `gain` multiplies a member's
-/// amplitude; `lowpass_hz` caps its lowpass cutoff. Defaults are transparent.
-#[derive(Resource, Clone, Copy)]
-pub struct ExternalBus {
-    pub gain: f32,
-    pub lowpass_hz: f32,
-}
-
-impl Default for ExternalBus {
-    fn default() -> Self {
-        Self {
-            gain: 1.0,
-            lowpass_hz: 20_000.0,
-        }
-    }
-}
-
-/// A bus member's muffle policy, declared per sound: `Duck` follows the bus,
-/// `Exempt` bleeds through untouched. Nothing is exempted yet — the flag exists so a
-/// specific sound can later be sent through a code-entry melody as artistic flair
-/// without restructuring the bus (rl#359).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Muffle {
-    Duck,
-    Exempt,
-}
-
-impl ExternalBus {
-    /// Shape one member's (gain, lowpass cutoff) by its muffle policy.
-    pub fn shape(&self, gain: f32, lowpass_hz: f32, muffle: Muffle) -> (f32, f32) {
-        match muffle {
-            Muffle::Duck => (gain * self.gain, lowpass_hz.min(self.lowpass_hz)),
-            Muffle::Exempt => (gain, lowpass_hz),
-        }
-    }
-}
-
-/// The muffled world while a code is being typed: quiet and behind a closed window,
-/// but present — the instrument sits alone on top, and the return to transparency on
-/// release is itself the "exhale". Cutoffs glide at the members' 60 ms bus rate, so
-/// the duck lands as one mix move.
-const MUFFLE_GAIN: f32 = 0.22;
-const MUFFLE_LOWPASS_HZ: f32 = 650.0;
-
-/// Bus writer (the ONE writer): while chord entry is live, duck + low-pass every
-/// non-exempt external sound so the d-pad instrument never competes with the world.
-/// `typing`, not `capturing`: the release frame still counts as entry, so the world
-/// swells back only after the resolution sound has started.
-pub(super) fn drive_muffle(
-    chords: Res<crab_world::chord::Chords<crate::controls::GcrControls>>,
-    mut bus: ResMut<ExternalBus>,
-) {
-    *bus = if chords.typing() {
-        ExternalBus {
-            gain: MUFFLE_GAIN,
-            lowpass_hz: MUFFLE_LOWPASS_HZ,
-        }
-    } else {
-        ExternalBus::default()
-    };
-}
-
 pub(super) use crab_world::wav::SAMPLE_RATE;
 
 /// The wind's loudness ceiling — the loudest thing in the outdoor mix; the
 /// ambience beds key their levels under it (ambience.rs).
 pub(super) const WIND_MASTER: f32 = 0.45;
-
-/// Wind's bus policy, declared like the ambience layers declare theirs (one style
-/// of membership across the bus): ordinary outdoor audio, ducks under code entry.
-const WIND_MUFFLE: Muffle = Muffle::Duck;
 
 /// An f32 bit-stored in an `AtomicU32`: the lock-free handshake every audio
 /// target struct uses between the frame-rate ECS writer and the audio thread.
@@ -182,7 +113,6 @@ pub(super) struct WindAudio;
 
 pub(super) fn install(app: &mut App) {
     app.add_audio_source::<WindNoise>();
-    app.init_resource::<ExternalBus>();
     app.insert_resource(WindChannel(Arc::new(WindTargets::default())));
 }
 
@@ -234,19 +164,13 @@ pub(super) fn local_speed_mps(state: &GameState, vehicle: &LocalVehicle) -> f32 
     }
 }
 
-/// Per-frame: local airspeed → timbre targets, shaped by the external bus.
 pub(super) fn drive_wind(
     state: NonSend<GameState>,
     vehicle: Res<LocalVehicle>,
-    bus: Res<ExternalBus>,
     channel: Res<WindChannel>,
 ) {
     let speed = local_speed_mps(&state, &vehicle);
-    let [gain, cutoff, whistle_hz, whistle_gain, gust] = profile(vehicle.kind(), speed);
-    let (gain, cutoff) = bus.shape(gain, cutoff, WIND_MUFFLE);
-    channel
-        .0
-        .store([gain, cutoff, whistle_hz, whistle_gain, gust]);
+    channel.0.store(profile(vehicle.kind(), speed));
 }
 
 /// Timbre map: context + airspeed → `[gain, cutoff_hz, whistle_hz, whistle_gain,

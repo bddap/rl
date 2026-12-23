@@ -27,7 +27,7 @@ use std::sync::Arc;
 use bevy::audio::{AddAudioSource, Decodable, PlaybackSettings};
 use bevy::prelude::*;
 
-use super::audio::{AtomicF32, ExternalBus, Muffle, SAMPLE_RATE, WIND_MASTER};
+use super::audio::{AtomicF32, SAMPLE_RATE, WIND_MASTER};
 use super::driver::{GameState, LocalVehicle, RenderClock};
 use crab_world::sky::smoothstep;
 use crab_world::terrain::{Terrain, biome};
@@ -84,9 +84,6 @@ struct LayerDef {
     glide_tau_s: f32,
     /// Loop-seal policy at load.
     seal: Seal,
-    /// Per-sound external-bus policy (rl#359): an `Exempt` bed would bleed through
-    /// the code-entry muffle. Nothing is exempted yet.
-    muffle: Muffle,
 }
 
 /// Ground proximity shared by every ground bed: full on the ground, gone by
@@ -196,7 +193,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: grass_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/crickets.wav",
@@ -204,7 +200,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: grass_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/valley-frogs.wav",
@@ -212,7 +207,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: valley_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/grass-rustle.wav",
@@ -220,7 +214,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: grass_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/mountain-birds.wav",
@@ -228,7 +221,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: mountain_bed,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/footsteps.wav",
@@ -236,7 +228,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: footsteps,
         glide_tau_s: GAIT_GLIDE_S,
         seal: Seal::Splice,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/grass-swish.wav",
@@ -244,7 +235,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: grass_swish,
         glide_tau_s: GAIT_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/plane-engine.wav",
@@ -254,7 +244,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: plane_engine,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
     LayerDef {
         file: "ambience/ship-thruster.wav",
@@ -262,7 +251,6 @@ const LAYERS: [LayerDef; 9] = [
         gain: ship_thruster,
         glide_tau_s: BED_GLIDE_S,
         seal: Seal::Blend,
-        muffle: Muffle::Duck,
     },
 ];
 
@@ -270,23 +258,9 @@ fn layer_target(def: &LayerDef, ctx: &AmbientContext) -> f32 {
     def.level * (def.gain)(ctx)
 }
 
-/// Per-layer activation targets plus the external-bus factors, kept SEPARATE so
-/// they can glide at different rates: activations crossfade deliberately, while a
-/// bus duck must land on beds and wind together (see the stream's glide consts).
+#[derive(Default)]
 struct AmbienceTargets {
     acts: [AtomicF32; LAYERS.len()],
-    bus_gain: AtomicF32,
-    bus_lowpass_hz: AtomicF32,
-}
-
-impl Default for AmbienceTargets {
-    fn default() -> Self {
-        Self {
-            acts: Default::default(),
-            bus_gain: AtomicF32::new(1.0),
-            bus_lowpass_hz: AtomicF32::new(20_000.0),
-        }
-    }
 }
 
 impl AmbienceTargets {
@@ -520,43 +494,20 @@ pub(super) fn update_context(
     };
 }
 
-/// Bus reader: per-layer activation targets from the context, the external-bus
-/// factors passed through untouched (they glide at their own rate downstream).
-pub(super) fn drive_layers(
-    ctx: Res<AmbientContext>,
-    bus: Res<ExternalBus>,
-    channel: Res<AmbienceChannel>,
-) {
+pub(super) fn drive_layers(ctx: Res<AmbientContext>, channel: Res<AmbienceChannel>) {
     for (def, slot) in LAYERS.iter().zip(&channel.targets.acts) {
         slot.store(layer_target(def, &ctx));
     }
-    channel.targets.bus_gain.store(bus.gain);
-    channel.targets.bus_lowpass_hz.store(bus.lowpass_hz);
 }
 
-/// The audio-thread mixer: each bed loops at its own cursor and rides its own
-/// glided activation; the sum rides the glided bus gain, passes one one-pole
-/// lowpass (the external bus's muffle hook), and a safety clamp.
 pub(super) struct AmbienceStream {
     targets: Arc<AmbienceTargets>,
     beds: [Arc<[f32]>; LAYERS.len()],
     cursors: [usize; LAYERS.len()],
-    /// Smoothed per-layer activations + bus gain + lowpass cutoff.
     acts: [f32; LAYERS.len()],
-    bus_gain: f32,
-    cutoff: f32,
-    lp_a: f32,
-    lp: f32,
-    block_left: u32,
 }
 
 impl AmbienceStream {
-    /// Samples between coefficient refreshes — same tradeoff as the wind's block.
-    const BLOCK: u32 = 64;
-    /// Bus glide: the wind's 60 ms, so one combo-entry duck lands on the beds and
-    /// the wind as a single mix move instead of two staggered ones.
-    const GLIDE_BUS: f32 = 1.0 / (0.060 * SAMPLE_RATE as f32);
-
     /// Per-layer activation glide coefficient from its declared τ.
     fn glide_act(i: usize) -> f32 {
         1.0 / (LAYERS[i].glide_tau_s * SAMPLE_RATE as f32)
@@ -568,17 +519,7 @@ impl AmbienceStream {
             beds,
             cursors: [0; LAYERS.len()],
             acts: [0.0; LAYERS.len()],
-            bus_gain: 1.0,
-            cutoff: 20_000.0,
-            lp_a: 1.0,
-            lp: 0.0,
-            block_left: 0,
         }
-    }
-
-    fn refresh_block(&mut self) {
-        self.block_left = Self::BLOCK;
-        self.lp_a = 1.0 - (-std::f32::consts::TAU * self.cutoff / SAMPLE_RATE as f32).exp();
     }
 }
 
@@ -586,32 +527,17 @@ impl Iterator for AmbienceStream {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        if self.block_left == 0 {
-            self.refresh_block();
-        }
-        self.block_left -= 1;
-
-        self.bus_gain += (self.targets.bus_gain.load() - self.bus_gain) * Self::GLIDE_BUS;
-        self.cutoff += (self.targets.bus_lowpass_hz.load() - self.cutoff) * Self::GLIDE_BUS;
-
-        // Ducked layers ride the bus gain + lowpass; an exempt layer (none yet)
-        // joins after the filter, untouched by the muffle.
-        let (mut ducked, mut exempt) = (0.0, 0.0);
+        let mut mix = 0.0;
         for i in 0..LAYERS.len() {
             self.acts[i] += (self.targets.acts[i].load() - self.acts[i]) * Self::glide_act(i);
             let bed = &self.beds[i];
             if bed.is_empty() {
                 continue;
             }
-            let v = bed[self.cursors[i]] * self.acts[i];
-            match LAYERS[i].muffle {
-                Muffle::Duck => ducked += v,
-                Muffle::Exempt => exempt += v,
-            }
+            mix += bed[self.cursors[i]] * self.acts[i];
             self.cursors[i] = (self.cursors[i] + 1) % bed.len();
         }
-        self.lp += (ducked * self.bus_gain - self.lp) * self.lp_a;
-        Some((self.lp + exempt).clamp(-1.0, 1.0))
+        Some(mix.clamp(-1.0, 1.0))
     }
 }
 
@@ -753,8 +679,6 @@ mod tests {
 
     #[test]
     fn mixer_settles_on_target_activation() {
-        // A DC bed passes the (transparent-cutoff) lowpass whole, so the settled
-        // output IS activation × sample.
         let (targets, mut s) = one_bed_stream(vec![0.5; 64]);
         targets.acts[0].store(0.8);
         let _ = s.by_ref().take(3 * SAMPLE_RATE as usize).count();
@@ -776,15 +700,14 @@ mod tests {
     }
 
     #[test]
-    fn bus_duck_lands_at_wind_rate() {
-        // A bus duck settles in ~0.3 s (5τ at 60 ms) — the activation glide alone
-        // would still be at ~47% after that long.
-        let (targets, mut s) = one_bed_stream(vec![0.5; 64]);
-        targets.acts[0].store(0.8);
-        let _ = s.by_ref().take(3 * SAMPLE_RATE as usize).count();
-        targets.bus_gain.store(0.0);
-        let after = s.by_ref().nth((0.3 * SAMPLE_RATE as f32) as usize).unwrap();
-        assert!(after < 0.02, "duck too slow: {after}");
+    fn mixer_preserves_transients_and_clamps_the_sum() {
+        let (targets, mut stream) = one_bed_stream(vec![0.5, -0.5, 0.75, -0.75]);
+        stream.beds[1] = Arc::from([0.25, -0.25, 0.75, -0.75]);
+        for i in 0..2 {
+            targets.acts[i].store(1.0);
+            stream.acts[i] = 1.0;
+        }
+        assert_eq!(stream.take(4).collect::<Vec<_>>(), [0.75, -0.75, 1.0, -1.0]);
     }
 
     #[test]

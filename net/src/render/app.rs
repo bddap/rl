@@ -104,9 +104,6 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
                 sync_ground_anchor.before(crab_world::ground::apply_ground_anchor),
                 reconcile_avatars,
                 apply_transforms,
-                // Bus writer before every bus reader, same frame: the code-entry
-                // muffle (rl#359) lands on wind and beds as one mix move.
-                super::audio::drive_muffle,
                 super::audio::drive_wind,
                 super::ambience::spawn_ambience,
                 super::ambience::update_context,

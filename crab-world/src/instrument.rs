@@ -20,10 +20,7 @@
 //! ceiling at note 12 (the ceiling is [`MAX_CRUSH`], dialed down from full).
 //!
 //! Notes are procedurally synthesized plucks (additive partials, exponential decay) —
-//! no asset dependency, every parameter tunable from the [`NoteSpec`]. The instrument
-//! deliberately does NOT route through the external mix bus: while a code is being
-//! entered the outside world ducks under it (`net`'s `ExternalBus` muffle), never the
-//! reverse.
+//! no asset dependency, every parameter tunable from the [`NoteSpec`].
 
 use bevy::audio::{AddAudioSource, AudioPlugin, Decodable, PlaybackSettings};
 use bevy::prelude::*;
@@ -32,8 +29,6 @@ use crate::chord::{ChordDir, Chords};
 use crate::controls::ControlScheme;
 use crate::wav::SAMPLE_RATE;
 
-/// The instrument's loudness ceiling. Sits ABOVE the muffled external mix by design:
-/// while a code is entered the world ducks and the instrument carries the frame.
 /// 0.35, not 0.5: the accepted-cadence's three overlapping notes summed to full
 /// scale and clipped at the safety clamp (heard as a hard edge on the chime).
 const MASTER: f32 = 0.35;
