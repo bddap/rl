@@ -83,12 +83,16 @@ pub struct ClientSim {
 
 impl ClientSim {
     pub fn new(seed: u64, peers: &[PlayerId], me: PlayerId) -> Self {
+        Self::for_game(seed, peers, me, crate::SyncStamp::ZERO)
+    }
+
+    pub fn for_game(seed: u64, peers: &[PlayerId], me: PlayerId, stamp: crate::SyncStamp) -> Self {
         let mut peers = peers.to_vec();
         peers.sort();
         peers.dedup();
         debug_assert!(peers.contains(&me), "local player must be in the peer set");
         Self {
-            sim: Sim::new(seed, &peers),
+            sim: Sim::for_game(seed, &peers, stamp.sally),
             me,
             peers,
             inputs: BTreeMap::new(),

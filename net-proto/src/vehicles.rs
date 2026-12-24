@@ -1,14 +1,29 @@
-//! The host's per-tick craft poses, the render state a client adopts verbatim: every
+//! The host's per-tick craft and Sally poses, the render state a client adopts verbatim: every
 //! pose is a WORLD pose (the world's coordinates are the sim's meters).
 
 use crab_world::vehicle::VehicleKind;
 
 use crate::reader::Reader;
 
+pub const SALLY_BONES: usize = 61;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BonePose {
+    pub pos: [f32; 3],
+    pub rot: [f32; 4],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SallyPose {
+    pub spawn_tick: u64,
+    pub bones: Box<[BonePose; SALLY_BONES]>,
+}
+
 /// `tick` rides the datagram header ([`crate::codec::state_datagrams`]), not the body.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleFrame {
     pub tick: u64,
+    pub sally: Option<SallyPose>,
     /// Ascending, unique pilot order — the decoder enforces it.
     pub vehicles: Vec<VehiclePoseWire>,
 }
@@ -44,6 +59,7 @@ pub enum VehicleFrameDecodeError {
     TrailingBytes,
     UnorderedVehicles,
     BadVehicleKind,
+    BadPose,
 }
 
 impl std::fmt::Display for VehicleFrameDecodeError {
@@ -52,6 +68,7 @@ impl std::fmt::Display for VehicleFrameDecodeError {
             Self::Truncated => "vehicle frame ended mid-field",
             Self::TrailingBytes => "trailing bytes after a complete vehicle frame",
             Self::UnorderedVehicles => "vehicle frame was not in ascending pilot order",
+            Self::BadPose => "invalid Sally pose",
             Self::BadVehicleKind => "vehicle frame carried an unknown kind byte",
         };
         f.write_str(msg)
@@ -75,6 +92,15 @@ impl VehicleFrame {
             }
             out.extend_from_slice(&v.thrust.map(|b| b as u8));
         }
+        out.push(self.sally.is_some() as u8);
+        if let Some(pose) = &self.sally {
+            out.extend_from_slice(&pose.spawn_tick.to_le_bytes());
+            for bone in pose.bones.iter() {
+                for v in bone.pos.into_iter().chain(bone.rot) {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
         out
     }
 
@@ -96,10 +122,40 @@ impl VehicleFrame {
             }
             vehicles.push(v);
         }
+        let sally = match r.byte()? {
+            0 => None,
+            1 => {
+                let spawn_tick = u64::from_le_bytes(r.take()?);
+                if spawn_tick > tick {
+                    return Err(E::BadPose);
+                }
+                let mut bones = Box::new(
+                    [BonePose {
+                        pos: [0.; 3],
+                        rot: [0.; 4],
+                    }; SALLY_BONES],
+                );
+                for bone in bones.iter_mut() {
+                    bone.pos = floats(&mut r)?;
+                    bone.rot = floats(&mut r)?;
+                    if !bevy::math::Vec3::from(bone.pos).is_finite()
+                        || !bevy::math::Quat::from_array(bone.rot).is_normalized()
+                    {
+                        return Err(E::BadPose);
+                    }
+                }
+                Some(SallyPose { spawn_tick, bones })
+            }
+            _ => return Err(E::BadPose),
+        };
         if !r.is_empty() {
             return Err(E::TrailingBytes);
         }
-        Ok(Self { tick, vehicles })
+        Ok(Self {
+            tick,
+            vehicles,
+            sally,
+        })
     }
 }
 
@@ -123,6 +179,7 @@ mod tests {
 
     fn sample() -> VehicleFrame {
         VehicleFrame {
+            sally: None,
             tick: 4242,
             vehicles: vec![
                 VehiclePoseWire {
@@ -153,12 +210,33 @@ mod tests {
         let a = sample();
         assert_eq!(VehicleFrame::from_bytes(a.tick, &a.to_bytes()).unwrap(), a);
         let empty = VehicleFrame {
+            sally: None,
             tick: 0,
             vehicles: vec![],
         };
         assert_eq!(
             VehicleFrame::from_bytes(0, &empty.to_bytes()).unwrap(),
             empty
+        );
+    }
+
+    #[test]
+    fn full_pose_is_atomic_and_finite() {
+        let mut frame = sample();
+        frame.sally = Some(SallyPose {
+            spawn_tick: 42,
+            bones: Box::new(std::array::from_fn(|i| BonePose {
+                pos: [i as f32, 1., 2.],
+                rot: [0., 0., 0., 1.],
+            })),
+        });
+        let bytes = frame.to_bytes();
+        assert_eq!(VehicleFrame::from_bytes(frame.tick, &bytes).unwrap(), frame);
+        assert!(VehicleFrame::from_bytes(frame.tick, &bytes[..bytes.len() - 1]).is_err());
+        frame.sally.as_mut().unwrap().bones[1].pos[2] = f32::NAN;
+        assert_eq!(
+            VehicleFrame::from_bytes(frame.tick, &frame.to_bytes()),
+            Err(VehicleFrameDecodeError::BadPose)
         );
     }
 

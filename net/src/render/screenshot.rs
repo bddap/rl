@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::app::sync_controls_context;
-use super::driver::{ScriptedPackInput, coordinator, drive_client_sim, insert_core};
+use super::driver::{ScriptedPackInput, drive_client_sim, install_round};
 use super::input::gather_input;
 use super::scene::{
     FpCamera, apply_transforms, place_extraction_pillar, reconcile_avatars, spawn_world,
@@ -19,8 +19,7 @@ pub fn build_screenshot_app(
     pack: Input,
 ) -> App {
     let mut app = offscreen_app_scaffold(moon);
-    let coord = coordinator(None, client.peers(), client.me(), client.sim().clone());
-    insert_core(&mut app, client, coord);
+    install_round(app.world_mut(), client, None);
     app.insert_resource(ScriptedPackInput(pack));
     finish_offscreen_app(&mut app, cfg);
     app
@@ -33,8 +32,7 @@ pub fn build_net_screenshot_app(
     moon: crab_world::moon::Moon,
 ) -> App {
     let mut app = offscreen_app_scaffold(moon);
-    let coord = coordinator(Some(net), client.peers(), client.me(), client.sim().clone());
-    insert_core(&mut app, client, coord);
+    install_round(app.world_mut(), client, Some(net));
     finish_offscreen_app(&mut app, cfg);
     app
 }

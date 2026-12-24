@@ -175,9 +175,7 @@ impl FormationDriver {
         );
         if !agreement.synced {
             tracing::warn!(
-                "GCR: the terrain is NOT synced across peers (a peer embeds a different terrain \
-                 bake, so its ground would disagree with the poses it adopts); the windowed \
-                 client will REFUSE this round. Run the identical build on every device."
+                "GCR: mismatched terrain bake or Sally settings. The windowed client will refuse this round."
             );
         }
         Ok(Formation::Agreed(Frozen {

@@ -253,14 +253,24 @@ impl SpawnFrame {
         bound
     }
 
-    fn draw(rng: &mut ChaCha8Rng) -> Self {
+    fn draw(rng: &mut ChaCha8Rng, sally: bool) -> Self {
         use rand::Rng;
-        let bound = Self::origin_bound();
-        Self {
-            origin: Pos {
+        let origin = if sally {
+            use rand::seq::SliceRandom;
+            let sites = crab_world::terrain::TerrainGrid::gcr().sally_starts();
+            let site = sites
+                .choose(rng)
+                .expect("the terrain needs level Sally starts");
+            Pos::from_meters(site.x, site.y)
+        } else {
+            let bound = Self::origin_bound();
+            Pos {
                 x: rng.gen_range(-bound..=bound),
                 z: rng.gen_range(-bound..=bound),
-            },
+            }
+        };
+        Self {
+            origin,
             rot: rng.gen_range(0..trig::TURN),
         }
     }
@@ -527,16 +537,22 @@ pub struct Sim {
 
 #[derive(Debug, Clone)]
 struct RoundConfig {
+    sally: bool,
     seed: u64,
     players: Vec<PlayerId>,
 }
 
 impl Sim {
     pub fn new(seed: u64, players: &[PlayerId]) -> Self {
+        Self::for_game(seed, players, false)
+    }
+
+    pub(crate) fn for_game(seed: u64, players: &[PlayerId], sally: bool) -> Self {
         let mut sorted: Vec<PlayerId> = players.to_vec();
         sorted.sort();
         sorted.dedup();
         let config = RoundConfig {
+            sally,
             seed,
             players: sorted,
         };
@@ -594,6 +610,13 @@ impl Sim {
         );
     }
 
+    pub fn sally_spawn(&self) -> (Pos, f32) {
+        (
+            self.spawn_frame.place(0, UNIT / 2),
+            trig_client::turns_to_radians(self.spawn_frame.rot),
+        )
+    }
+
     pub fn has_player(&self, pid: PlayerId) -> bool {
         self.players.contains_key(&pid)
     }
@@ -607,7 +630,7 @@ impl Sim {
         cfg: &RoundConfig,
         rng: &mut ChaCha8Rng,
     ) -> (SpawnFrame, BTreeMap<PlayerId, Player>, ExtractionPoint) {
-        let frame = SpawnFrame::draw(rng);
+        let frame = SpawnFrame::draw(rng, cfg.sally);
         let mut map = BTreeMap::new();
         let n = cfg.players.len() as i64;
         for (i, &id) in cfg.players.iter().enumerate() {
@@ -2108,6 +2131,18 @@ mod tests {
         let p0 = sim.player(PlayerId(0)).unwrap();
         assert_eq!(p0.pos(), craft, "the walker rides the fed craft pose");
         assert_eq!(p0.yaw(), 7, "facing follows the craft too");
+    }
+
+    #[test]
+    fn sally_starts_on_level_ground_after_retry() {
+        let mut sim = Sim::for_game(281, &players(1), true);
+        let first = sim.sally_spawn();
+        for _ in 0..4 {
+            let player = sim.player(PlayerId(0)).unwrap();
+            assert_eq!(ground_at(player.pos()), ground_at(sim.sally_spawn().0));
+            sim.reset();
+            assert_ne!(sim.sally_spawn(), first);
+        }
     }
 
     #[test]

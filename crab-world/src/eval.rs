@@ -197,50 +197,35 @@ fn sideways(moved: Vec3, left: Vec3, spawn_left: Vec3) -> f32 {
     moved.dot(left) * left.dot(spawn_left)
 }
 
-/// One episode of a task, stepped by its caller: [`Env::observe`], act, [`Env::step`]
-/// until [`Env::done`], then [`Env::finish`].
-pub struct Env<'a> {
-    skeleton: &'a Skeleton,
-    task: Task,
-    app: App,
+pub struct Servos {
     entities: Vec<Entity>,
     hinge_bones: Vec<usize>,
     servo_targets: Vec<f32>,
     hinge_joints: Vec<MultibodyJointHandle>,
-    model_left: Vec3,
-    spawn_left: Vec3,
     stiffness: f32,
     damping: f32,
-    tick: usize,
-    finite: bool,
-    supported_ticks: usize,
-    height_sum: f32,
-    walked: f32,
-    stood_late: usize,
-    supported_run: usize,
-    righted_at: Option<usize>,
 }
 
-impl<'a> Env<'a> {
-    pub fn new(skeleton: &'a Skeleton, task: Task) -> Result<Self, String> {
-        let model_left = model_left(skeleton)?;
-        let at = spawn_frame(skeleton, task, model_left);
-        let (mut app, entities) = skeleton.world(at);
-        for &e in &entities {
-            // A sleeping body ignores servo targets until something hits it.
-            app.world_mut()
-                .entity_mut(e)
+impl Servos {
+    pub fn wake(commands: &mut Commands, entities: &[Entity]) {
+        // A sleeping body ignores servo targets until something hits it.
+        for &e in entities {
+            commands
+                .entity(e)
                 .insert((Velocity::zero(), Sleeping::disabled()));
         }
-        // bevy_rapier creates the bodies on the first update and their joints on the second.
-        app.update();
-        app.update();
+    }
 
+    pub fn attach(
+        world: &mut World,
+        skeleton: &Skeleton,
+        entities: &[Entity],
+    ) -> Result<Self, String> {
         let hinge_bones = skeleton.hinge_bones();
         let hinge_joints = hinge_bones
             .iter()
             .map(|&i| {
-                app.world()
+                world
                     .get::<RapierMultibodyJointHandle>(entities[i])
                     .map(|h| h.0)
                     .ok_or_else(|| format!("bone {} has no joint", skeleton.bones[i].name))
@@ -248,53 +233,29 @@ impl<'a> Env<'a> {
             .collect::<Result<Vec<_>, String>>()?;
         let torque_max = joint_torque_max(skeleton)?;
         let stiffness = torque_max / SERVO_SATURATION_RAD;
-        let mut env = Self {
-            skeleton,
-            task,
-            app,
-            entities,
+        let servos = Self {
+            entities: entities.to_vec(),
             servo_targets: vec![0.0; hinge_bones.len()],
             hinge_bones,
             hinge_joints,
-            model_left,
-            spawn_left: at.rotation * model_left,
             stiffness,
             damping: stiffness * SERVO_DAMPING_S,
-            tick: 0,
-            finite: true,
-            supported_ticks: 0,
-            height_sum: 0.0,
-            walked: 0.0,
-            stood_late: 0,
-            supported_run: 0,
-            righted_at: None,
         };
-        env.for_each_servo(|data, _| {
+        servos.for_each_servo(world, |data, _| {
             data.set_motor_model(JointAxis::AngX, MotorModel::ForceBased)
                 .set_motor_max_force(JointAxis::AngX, torque_max);
         });
-        Ok(env)
+        Ok(servos)
     }
 
-    pub fn done(&self) -> bool {
-        !self.finite || self.tick >= self.task.ticks()
-    }
-
-    fn poses(&self) -> Vec<Transform> {
-        self.entities
-            .iter()
-            .map(|&e| {
-                *self
-                    .app
-                    .world()
-                    .get::<Transform>(e)
-                    .expect("bone has a transform")
-            })
-            .collect()
-    }
-
-    pub fn observe(&self) -> Observation {
-        let world = self.app.world();
+    pub fn observe(
+        &self,
+        world: &World,
+        skeleton: &Skeleton,
+        task: Task,
+        tick: usize,
+        spawn_left: Vec3,
+    ) -> Observation {
         let bones = self
             .entities
             .iter()
@@ -309,25 +270,24 @@ impl<'a> Env<'a> {
             .collect::<Vec<_>>();
         let poses: Vec<Transform> = bones.iter().map(|b| b.pose).collect();
         Observation {
-            task: self.task,
-            tick: self.tick,
+            task,
+            tick,
             bones,
-            hinges: self
-                .skeleton
+            hinges: skeleton
                 .hinge_angles(&poses)
                 .into_iter()
                 .flatten()
                 .collect(),
             servo_targets: self.servo_targets.clone(),
-            spawn_left: self.spawn_left,
+            spawn_left,
         }
     }
 
     fn for_each_servo(
-        &mut self,
+        &self,
+        world: &mut World,
         mut f: impl FnMut(&mut bevy_rapier3d::rapier::dynamics::GenericJoint, usize),
     ) {
-        let world = self.app.world_mut();
         let mut joints = world.query::<&mut RapierContextJoints>();
         let mut joints = joints.single_mut(world).expect("one rapier context");
         for (i, &handle) in self.hinge_joints.iter().enumerate() {
@@ -346,10 +306,8 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// Moves every servo target toward `action`, advances one tick and scores it.
-    pub fn step(&mut self, action: &[f32]) {
+    pub fn drive(&mut self, world: &mut World, skeleton: &Skeleton, action: &[f32]) {
         assert_eq!(action.len(), self.hinge_bones.len(), "one action per hinge");
-        assert!(!self.done(), "step after the episode ended");
         let (stiffness, damping) = (self.stiffness, self.damping);
         let targets: Vec<_> = self
             .hinge_bones
@@ -358,15 +316,97 @@ impl<'a> Env<'a> {
             .zip(action)
             .map(|((&i, target), command)| {
                 *target += SERVO_CATCH_UP * (command.clamp(-1.0, 1.0) - *target);
-                self.skeleton.bones[i]
-                    .hinge
-                    .expect("hinge bone")
-                    .target(*target)
+                skeleton.bones[i].hinge.expect("hinge bone").target(*target)
             })
             .collect();
-        self.for_each_servo(|data, i| {
+        self.for_each_servo(world, |data, i| {
             data.set_motor_position(JointAxis::AngX, targets[i], stiffness, damping);
         });
+    }
+}
+
+/// One episode of a task, stepped by its caller: [`Env::observe`], act, [`Env::step`]
+/// until [`Env::done`], then [`Env::finish`].
+pub struct Env<'a> {
+    skeleton: &'a Skeleton,
+    task: Task,
+    app: App,
+    servos: Servos,
+    model_left: Vec3,
+    spawn_left: Vec3,
+    tick: usize,
+    finite: bool,
+    supported_ticks: usize,
+    height_sum: f32,
+    walked: f32,
+    stood_late: usize,
+    supported_run: usize,
+    righted_at: Option<usize>,
+}
+
+impl<'a> Env<'a> {
+    pub fn new(skeleton: &'a Skeleton, task: Task) -> Result<Self, String> {
+        let model_left = model_left(skeleton)?;
+        let at = spawn_frame(skeleton, task, model_left);
+        let (mut app, entities) = skeleton.world(at);
+        Servos::wake(&mut app.world_mut().commands(), &entities);
+        app.world_mut().flush();
+        // bevy_rapier creates the bodies on the first update and their joints on the second.
+        app.update();
+        app.update();
+
+        let servos = Servos::attach(app.world_mut(), skeleton, &entities)?;
+        Ok(Self {
+            skeleton,
+            task,
+            app,
+            servos,
+            model_left,
+            spawn_left: at.rotation * model_left,
+            tick: 0,
+            finite: true,
+            supported_ticks: 0,
+            height_sum: 0.0,
+            walked: 0.0,
+            stood_late: 0,
+            supported_run: 0,
+            righted_at: None,
+        })
+    }
+
+    pub fn done(&self) -> bool {
+        !self.finite || self.tick >= self.task.ticks()
+    }
+
+    fn poses(&self) -> Vec<Transform> {
+        self.servos
+            .entities
+            .iter()
+            .map(|&e| {
+                *self
+                    .app
+                    .world()
+                    .get::<Transform>(e)
+                    .expect("bone has a transform")
+            })
+            .collect()
+    }
+
+    pub fn observe(&self) -> Observation {
+        self.servos.observe(
+            self.app.world(),
+            self.skeleton,
+            self.task,
+            self.tick,
+            self.spawn_left,
+        )
+    }
+
+    /// Moves every servo target toward `action`, advances one tick and scores it.
+    pub fn step(&mut self, action: &[f32]) {
+        assert!(!self.done(), "step after the episode ended");
+        self.servos
+            .drive(self.app.world_mut(), self.skeleton, action);
         let before = self.poses()[0].translation;
         self.app.update();
         self.tick += 1;
@@ -694,7 +734,7 @@ mod tests {
         assert_eq!(env.observe().servo_targets, [0.0; 4]);
         env.step(&[5.0, -5.0, 0.5, 0.0]);
         assert_eq!(env.observe().servo_targets, [0.25, -0.25, 0.125, 0.0]);
-        env.for_each_servo(|joint, i| {
+        env.servos.for_each_servo(env.app.world_mut(), |joint, i| {
             let angle = joint
                 .motor(JointAxis::AngX)
                 .unwrap()
@@ -777,7 +817,7 @@ mod tests {
         let mut env = Env::new(&skeleton, Task::WalkLeft).unwrap();
         let toward = env.spawn_left * 0.01;
         let mut carry = |turn: f32, by: Vec3| {
-            let body = env.entities[0];
+            let body = env.servos.entities[0];
             let mut pose = *env.app.world().get::<Transform>(body).unwrap();
             let before = pose.translation;
             pose.rotation = Quat::from_rotation_y(turn) * pose.rotation;

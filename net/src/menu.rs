@@ -203,7 +203,11 @@ pub struct ReadyMatch {
     pub net: Option<NetDriver>,
 }
 
-pub fn ready_from(result: MatchResult, seed: u64) -> Option<ReadyMatch> {
+pub fn ready_from(
+    result: MatchResult,
+    seed: u64,
+    stamp: net_proto::SyncStamp,
+) -> Option<ReadyMatch> {
     match result {
         MatchResult::Joined(joined) => {
             let (client, net) = *joined;
@@ -212,14 +216,14 @@ pub fn ready_from(result: MatchResult, seed: u64) -> Option<ReadyMatch> {
                 net: Some(net),
             })
         }
-        MatchResult::Alone => Some(solo_round(seed)),
+        MatchResult::Alone => Some(solo_round(seed, stamp)),
         MatchResult::Cancelled => None,
     }
 }
 
-pub fn solo_round(seed: u64) -> ReadyMatch {
+pub fn solo_round(seed: u64, stamp: net_proto::SyncStamp) -> ReadyMatch {
     ReadyMatch {
-        client: formation::solo_client_for(seed),
+        client: formation::solo_client_for(seed, stamp),
         net: None,
     }
 }
@@ -636,7 +640,7 @@ mod tests {
             "a cancelled joiner resolves Cancelled"
         );
         assert!(
-            ready_from(MatchResult::Cancelled, 7).is_none(),
+            ready_from(MatchResult::Cancelled, 7, net_proto::SyncStamp::local()).is_none(),
             "…which arms no round"
         );
 
@@ -656,7 +660,8 @@ mod tests {
     #[test]
     fn alone_becomes_a_solo_round() {
         let seed = 0xABCD;
-        let m = ready_from(MatchResult::Alone, seed).expect("Alone is a playable solo round");
+        let m = ready_from(MatchResult::Alone, seed, net_proto::SyncStamp::local())
+            .expect("Alone is a playable solo round");
         assert!(m.net.is_none(), "Alone is offline — no NetDriver");
         assert_eq!(m.client.me().0, 0, "solo player is id 0");
     }
@@ -664,7 +669,7 @@ mod tests {
     #[test]
     fn cancelled_is_not_a_round() {
         assert!(
-            ready_from(MatchResult::Cancelled, 0).is_none(),
+            ready_from(MatchResult::Cancelled, 0, net_proto::SyncStamp::local()).is_none(),
             "a cancelled lobby yields no round"
         );
     }

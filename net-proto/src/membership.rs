@@ -459,7 +459,10 @@ mod tests {
     }
 
     fn stamp(terrain_digest: u64) -> crate::SyncStamp {
-        crate::SyncStamp { terrain_digest }
+        crate::SyncStamp {
+            terrain_digest,
+            sally: false,
+        }
     }
 
     fn sorted(ids: &[EndpointId]) -> Vec<EndpointId> {

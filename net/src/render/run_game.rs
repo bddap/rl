@@ -13,6 +13,7 @@ use crate::{formation, net_loop};
 
 /// Everything the windowed game needs to launch, platform inputs already resolved.
 pub struct GameConfig {
+    pub sally: Option<super::SallyAssets>,
     pub launch: Launch,
     pub view: crab_world::RenderArgs,
     /// Where the game's assets live — resolved by the adapter
@@ -57,22 +58,26 @@ pub fn run_game(config: GameConfig) -> Result<()> {
                 discover_secs,
                 expect,
                 dial,
-                net_proto::SyncStamp::local(),
+                net_proto::SyncStamp::for_game(config.sally.is_some()),
             )?;
             match result {
                 net_loop::MatchResult::Joined(joined) => {
                     let (client, driver) = *joined;
                     Boot::Round(Box::new((client, Some(driver))))
                 }
-                net_loop::MatchResult::Alone => {
-                    Boot::Round(Box::new((formation::solo_client_for(seed), None)))
-                }
+                net_loop::MatchResult::Alone => Boot::Round(Box::new((
+                    formation::solo_client_for(
+                        seed,
+                        net_proto::SyncStamp::for_game(config.sally.is_some()),
+                    ),
+                    None,
+                ))),
                 net_loop::MatchResult::Cancelled => {
                     unreachable!("a scripted lobby has no menu to cancel")
                 }
             }
         }
     };
-    build_windowed_app(boot, config.view.moon())?.run();
+    build_windowed_app(boot, config.view.moon(), config.sally)?.run();
     Ok(())
 }

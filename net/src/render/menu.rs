@@ -335,7 +335,7 @@ fn apply_action(
             state.forming = None;
             state.error = None;
             pending.0 = Some(
-                super::app::start_round(menu::solo_round(state.seed))
+                super::app::start_round(menu::solo_round(state.seed, state.stamp))
                     .expect("a solo round always starts (net is None — nothing to desync)"),
             );
             next.set(AppPhase::Playing);
@@ -383,7 +383,7 @@ fn poll_formation(
     };
     state.forming = None;
     match result {
-        Ok(match_result) => match menu::ready_from(match_result, state.seed) {
+        Ok(match_result) => match menu::ready_from(match_result, state.seed, state.stamp) {
             Some(ready) => start_and_play(ready, state, pending, next),
             None => next.set(AppPhase::Menu),
         },

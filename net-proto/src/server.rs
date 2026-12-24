@@ -112,6 +112,7 @@ pub enum AdmissionRefusal {
     /// The roster is at [`crate::membership::MAX_MEMBERS`] — the capacity gate that
     /// keeps unbounded dialers from exhausting the [`PlayerId`] space (rl#336).
     MatchFull,
+    SallyMismatch,
 }
 
 impl std::fmt::Display for AdmissionRefusal {
@@ -128,6 +129,9 @@ impl std::fmt::Display for AdmissionRefusal {
                  binaries embed different terrain bakes, so the joiner would stand on a \
                  different world"
             ),
+            AdmissionRefusal::SallyMismatch => {
+                write!(f, "Sally must be enabled on both peers or neither")
+            }
             AdmissionRefusal::MatchFull => {
                 write!(f, "the match is full — the host's roster is at capacity")
             }
@@ -179,6 +183,9 @@ pub fn may_admit_joiner(
         return Err(AdmissionRefusal::MatchFull);
     }
     if !crate::SyncStamp::agrees(host, req.stamp) {
+        if host.sally != req.stamp.sally {
+            return Err(AdmissionRefusal::SallyMismatch);
+        }
         return Err(AdmissionRefusal::TerrainMismatch {
             host: host.terrain_digest,
             joiner: req.stamp.terrain_digest,
@@ -1600,9 +1607,26 @@ mod tests {
     }
 
     #[test]
+    fn sally_requires_matching_peers_at_formation_and_late_join() {
+        for enabled in [false, true] {
+            let host = crate::SyncStamp::for_game(enabled);
+            let peer = crate::SyncStamp::for_game(!enabled);
+            assert!(crate::SyncStamp::agrees(host, host));
+            assert!(!crate::SyncStamp::agrees(host, peer));
+            assert_eq!(
+                may_admit_joiner(host, &JoinRequest { stamp: peer }, 2),
+                Err(AdmissionRefusal::SallyMismatch)
+            );
+        }
+    }
+
+    #[test]
     fn admission_gate_admits_match_and_refuses_mismatches() {
         let digest = 0x5A11_2233u64;
-        let stamp = |terrain_digest| crate::SyncStamp { terrain_digest };
+        let stamp = |terrain_digest| crate::SyncStamp {
+            terrain_digest,
+            sally: false,
+        };
         let req = |terrain_digest| JoinRequest {
             stamp: stamp(terrain_digest),
         };

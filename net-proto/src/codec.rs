@@ -16,7 +16,7 @@ use crate::vehicles::VehicleFrame;
 
 // Bumped on every wire-format change: peers on different formats refuse each other at
 // the ALPN instead of mis-framing.
-pub const ALPN: &[u8] = b"giant-crab-rescue/hostauth/26";
+pub const ALPN: &[u8] = b"giant-crab-rescue/hostauth/27";
 
 /// Hard cap every receiver enforces on a decoded frame body — the codec-level bound
 /// both the reliable stream's length prefix and the datagram fragment count obey.
@@ -311,6 +311,7 @@ impl Codec for Refusal {
             Refusal::Admission(AdmissionRefusal::MatchFull) => vec![1],
             Refusal::Departed => vec![2],
             Refusal::Forming => vec![3],
+            Refusal::Admission(AdmissionRefusal::SallyMismatch) => vec![4],
         }
     }
 }
@@ -326,6 +327,7 @@ impl ControlCodec for Refusal {
             1 => Refusal::Admission(AdmissionRefusal::MatchFull),
             2 => Refusal::Departed,
             3 => Refusal::Forming,
+            4 => Refusal::Admission(AdmissionRefusal::SallyMismatch),
             x => anyhow::bail!("unknown refusal tag {x:#x}"),
         };
         anyhow::ensure!(
@@ -558,6 +560,7 @@ mod tests {
                 host: 0x1122_3344_5566_7788,
                 joiner: 0x99aa_bbcc_ddee_ff00,
             }),
+            Refusal::Admission(AdmissionRefusal::SallyMismatch),
             Refusal::Admission(AdmissionRefusal::MatchFull),
             Refusal::Departed,
             Refusal::Forming,
@@ -697,6 +700,7 @@ mod tests {
     fn vehicle_frame_wire_roundtrips() {
         use crate::vehicles::VehiclePoseWire;
         let frame = VehicleFrame {
+            sally: None,
             tick: 909,
             vehicles: vec![VehiclePoseWire {
                 pilot: 1,
@@ -737,10 +741,11 @@ mod tests {
         );
     }
 
-    /// Stamps are honest-by-construction outside the core ([`SyncStamp::local`] is the
-    /// one cross-crate constructor), so wire tests assemble theirs through the codec.
     fn test_stamp(digest: u64) -> SyncStamp {
-        SyncStamp::from_wire(digest.to_le_bytes())
+        SyncStamp {
+            terrain_digest: digest,
+            sally: true,
+        }
     }
 
     #[test]
@@ -753,7 +758,7 @@ mod tests {
             req
         );
         assert!(JoinRequest::decode(&[0u8; 4]).is_err());
-        assert!(JoinRequest::decode(&[0u8; 9]).is_err());
+        assert!(JoinRequest::decode(&[0u8; SyncStamp::WIRE_LEN + 1]).is_err());
     }
 
     #[test]

@@ -11,19 +11,6 @@ use crab_world::vehicle::{PilotCommand, PilotId, Vehicle, VehicleControls, Vehic
 use net_proto::client::PilotIntent;
 use net_proto::vehicles::VehicleFrame;
 
-pub(super) fn coordinator(
-    net: Option<NetDriver>,
-    peers: &[PlayerId],
-    me: PlayerId,
-    initial_sim: net_proto::sim::Sim,
-) -> Box<Coordinator> {
-    Box::new(Coordinator::for_round(net, peers, me, initial_sim))
-}
-
-pub(super) fn insert_core(app: &mut App, client: ClientSim, coord: Box<Coordinator>) {
-    install_round(app.world_mut(), client, coord);
-}
-
 /// Everything round-scoped, torn down by [`teardown_round`]. The thunks are registered
 /// AT INSTALL, each adjacent to the state it scopes — one list, so install and teardown
 /// can no longer be hand-maintained parallel lists that must deliberately not match:
@@ -40,7 +27,13 @@ fn round_resource<R: Resource + Default>(world: &mut World, scope: &mut Vec<fn(&
     scope.push(|w| w.insert_resource(R::default()));
 }
 
-fn install_round(world: &mut World, client: ClientSim, coord: Box<Coordinator>) {
+pub(super) fn install_round(world: &mut World, client: ClientSim, net: Option<NetDriver>) {
+    let coord = Box::new(Coordinator::for_round(
+        net,
+        client.peers(),
+        client.me(),
+        client.sim().clone(),
+    ));
     assert!(
         world.get_resource::<RoundScope>().is_none(),
         "install_round over a live round — teardown_round must run first, or the \
@@ -95,6 +88,7 @@ fn install_round(world: &mut World, client: ClientSim, coord: Box<Coordinator>) 
     // round's first pump — and a board landing on that round's first tick would match it
     // there instead of transforming at the walker (rl#258).
     scope.push(despawn_crafts);
+    scope.push(super::sally::clear);
     world.insert_resource(RoundScope(scope));
 }
 
@@ -122,13 +116,7 @@ pub(super) fn ensure_round_installed(world: &mut World) {
         .and_then(|mut p| p.0.take())
         .expect("entered Playing with no round to install — the menu must park a round before transitioning")
         .into_ready();
-    let coord = coordinator(
-        ready.net,
-        ready.client.peers(),
-        ready.client.me(),
-        ready.client.sim().clone(),
-    );
-    install_round(world, ready.client, coord);
+    install_round(world, ready.client, ready.net);
 }
 
 pub(super) fn teardown_round(world: &mut World) {
@@ -611,6 +599,7 @@ fn own_wire_pose(frame: &VehicleFrame, me: PilotId) -> Option<Pose> {
 
 /// The one pose-window feed on both arms (rl#274), stamped by physics step.
 fn feed_pose_windows(world: &mut World, step: u64, frame: &VehicleFrame, me: PilotId) {
+    super::sally::publish(world, step, frame.sally.as_ref());
     super::remote_vehicles::publish_remote_vehicles(world, step, &frame.vehicles, me);
     let Some(p) = own_wire_pose(frame, me) else {
         return;
@@ -773,7 +762,13 @@ fn exchange_tick(world: &mut World, role: PeerRole, local: &LocalControl) -> Tic
         PeerRole::ServerAuth => {}
         PeerRole::RemoteAdopt => {
             state.snap_buf.extend(exch.snapshots);
-            state.vehicle_buf.extend(exch.vehicle_frames);
+            // Pose datagrams can keep arriving while the snapshot stream stalls.
+            for frame in exch.vehicle_frames {
+                if state.vehicle_buf.len() == JITTER_BUF_MAX + 1 {
+                    state.vehicle_buf.pop_front();
+                }
+                state.vehicle_buf.push_back(frame);
+            }
             let take = jitter_take(state.snap_buf.len());
             state.stalled = take == 0;
             if take > 0 {
@@ -890,6 +885,7 @@ fn step_pending_pump(world: &mut World, me: PilotId) {
 /// Fed per step, not per tick: the RenderClock counts a pending tick, so a window
 /// holding only finalized ticks clamps until the spread pump finishes (rl#396).
 fn host_physics_step(world: &mut World, me: PilotId, owed_after: u32) {
+    super::sally::drive(world);
     super::physics_pump::pump_fixed_step(world);
     let stepping_into = world.non_send::<GameState>().client.sim().tick() + 1;
     let frame = super::remote_vehicles::capture(world, stepping_into);
@@ -920,6 +916,10 @@ fn complete_pending_pump(world: &mut World, me: PilotId) {
     };
     let snap = net_proto::snapshot::CoreSnapshot::from_bytes(&bytes)
         .expect("the authoritative server's snapshot must decode");
+    if restarted {
+        despawn_crafts(world);
+        super::sally::clear(world);
+    }
     let vehicles = super::remote_vehicles::capture(world, snap.tick);
     {
         let state = world.non_send::<GameState>();
@@ -934,11 +934,6 @@ fn complete_pending_pump(world: &mut World, me: PilotId) {
             state.reported_outcome = false;
         }
         state.client.apply_core_snapshot(snap);
-    }
-    // A RESTART re-pins the round at the fresh spawn layout; a craft left where it was
-    // would drag its pilot's walker straight back across the map.
-    if restarted {
-        despawn_crafts(world);
     }
 }
 
@@ -1078,17 +1073,20 @@ mod tests {
     /// A host round over a real physics world (flat ground): the host is `PlayerId(0)`,
     /// joined by `remotes` more players.
     fn host(remotes: u8) -> App {
+        host_with_stamp(remotes, net_proto::SyncStamp::local())
+    }
+
+    fn host_with_stamp(remotes: u8, stamp: net_proto::SyncStamp) -> App {
         let peers: Vec<net_proto::sim::PlayerId> =
             (0..=remotes).map(net_proto::sim::PlayerId).collect();
-        let client = net_proto::client::ClientSim::new(0xC0FFEE, &peers, peers[0]);
+        let client = net_proto::client::ClientSim::for_game(0xC0FFEE, &peers, peers[0], stamp);
         let mut app = crab_world::headless::headless_world(std::sync::Arc::new(
             crab_world::terrain::TerrainGrid::flat(16_384.0),
         ));
         app.add_plugins(crab_world::vehicle::VehiclePlugin);
         super::super::physics_pump::park_fixed_auto_pump(&mut app);
         app.update();
-        let coord = super::coordinator(None, client.peers(), client.me(), client.sim().clone());
-        install_round(app.world_mut(), client, coord);
+        install_round(app.world_mut(), client, None);
         app.init_resource::<crab_world::debug_overlay::SimFrameStats>();
         app
     }
@@ -1233,6 +1231,48 @@ mod tests {
             assert_eq!((flight.wasd, flight.rt), drive);
             super::take_local_control(world);
         }
+    }
+
+    #[test]
+    fn sally_follows_the_authoritative_restart_layout() {
+        use super::super::sally::{capture, tests::install_fixture};
+        let mut app = host_with_stamp(0, net_proto::SyncStamp::for_game(true));
+        let world = app.world_mut();
+        let tick = |w: &mut World| {
+            advance_frame(w, TICK_DT * 1.01);
+            advance_frame(w, 0.001);
+        };
+        let skin = install_fixture(world);
+        tick(world);
+        tick(world);
+        let first = capture(world).unwrap();
+        assert_eq!(first.spawn_tick, 0);
+        assert_eq!(world.get::<Visibility>(skin), Some(&Visibility::Visible));
+        world.resource_mut::<super::PendingInput>().restart = true;
+        tick(world);
+        assert!(capture(world).is_none());
+        assert_eq!(
+            world
+                .query::<&crab_world::sally::SallyBone>()
+                .iter(world)
+                .count(),
+            0
+        );
+        assert_eq!(world.get::<Visibility>(skin), Some(&Visibility::Hidden));
+        tick(world);
+        assert_eq!(world.get::<Visibility>(skin), Some(&Visibility::Visible));
+        let next = capture(world).unwrap();
+        assert_eq!(next.spawn_tick, 3);
+        assert_ne!(first.bones, next.bones);
+        let player = world
+            .non_send::<GameState>()
+            .client
+            .sim()
+            .player(net_proto::sim::PlayerId(0))
+            .unwrap();
+        let (px, pz) = player.pos().to_meters();
+        let [x, _, z] = next.bones.first().unwrap().pos;
+        assert!(((x - px).hypot(z - pz) - 0.5).abs() < 0.002);
     }
 
     /// rl#409 repro: a ship boarded on a live host must answer the stick BOTH before
@@ -1585,6 +1625,7 @@ mod tests {
         let mut checked = 0;
         for tick in 1..=12u64 {
             let frame = VehicleFrame {
+                sally: None,
                 tick,
                 vehicles: vec![VehiclePoseWire {
                     pilot: 0,
@@ -1679,6 +1720,7 @@ mod tests {
         use crab_world::vehicle::PilotId;
         use net_proto::vehicles::{VehicleFrame, VehiclePoseWire};
         let frame = VehicleFrame {
+            sally: None,
             tick: 7,
             vehicles: vec![
                 VehiclePoseWire {
@@ -1784,7 +1826,6 @@ mod tests {
     fn bunched_time_deltas_advance_the_render_clock_evenly() {
         let me = net_proto::sim::PlayerId(0);
         let client = net_proto::client::ClientSim::new(0xC0FFEE, &[me], me);
-        let coord = super::coordinator(None, client.peers(), client.me(), client.sim().clone());
         let mut app = crab_world::headless::headless_world(std::sync::Arc::new(
             crab_world::terrain::TerrainGrid::flat(512.0),
         ));
@@ -1792,7 +1833,7 @@ mod tests {
         app.update();
         let world = app.world_mut();
         world.init_resource::<crab_world::debug_overlay::SimFrameStats>();
-        install_round(world, client, coord);
+        install_round(world, client, None);
 
         let fast = 0.003;
         let mut prev = 0.0;

@@ -266,6 +266,20 @@ files by SHA-256, loads the actor into the driver and compares all 61 physics
 bones with the mesh’s skin joints in order. Run the last command again to
 verify an installation. It exits before starting a round.
 
+To play, run `nix-shell --run 'cargo run --release -p game -- play --sally "$SALLY_DIR"'`
+on each native peer. Choose Solo to play alone or Host to invite others.
+Peers must agree on whether Sally is enabled, including when joining a live
+round. Without the option the game runs without Sally.
+
+With Sally enabled the game draws a level start on the terrain. Sally starts half a metre ahead of the spawn line. The host issues
+`walk_left` at 64 Hz once the joints exist. The actor sees height above
+terrain under the carapace. Its targets pass through the same servo filter
+as in evaluation. Craft and crab share the host's physics world. While Sally is active, each
+30 Hz craft frame includes her spawn tick and 61 world poses in skin order
+(1,716 bytes per tick). A late joiner can render the next complete pose.
+Retry removes the bodies and starts the policy again at the new spawn.
+The spawn tick resets interpolation even if the empty retry frame is lost.
+
 The browser packer reads only [the public manifest](../net/required-assets.txt).
 Keep the source and exports private even after packaging.
 

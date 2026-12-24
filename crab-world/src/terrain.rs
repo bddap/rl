@@ -146,6 +146,35 @@ impl TerrainGrid {
         .clone()
     }
 
+    /// Level triangle centres near the origin keep sub-millimetre foot contacts
+    /// resolvable. At 10 km, adjacent f32 coordinates are nearly a millimetre apart.
+    pub fn sally_starts(&self) -> Vec<Vec2> {
+        let mut sites = Vec::new();
+        for row in 0..self.rows - 1 {
+            let z = row as f32 * self.cell - self.extent_z() * 0.5;
+            if z.abs() > 2048. {
+                continue;
+            }
+            for col in 0..self.cols - 1 {
+                let x = col as f32 * self.cell - self.extent_x() * 0.5;
+                if x.abs() > 2048. {
+                    continue;
+                }
+                let y = self.at(row + 1, col);
+                if y != self.at(row, col + 1) || y.abs() > 2048. {
+                    continue;
+                }
+                for i in 0..=1 {
+                    if self.at(row + i, col + i) == y {
+                        sites
+                            .push(Vec2::new(x, z) + Vec2::splat(self.cell * ((i + 1) as f32 / 3.)));
+                    }
+                }
+            }
+        }
+        sites
+    }
+
     /// Full world-x span (grid columns).
     pub fn extent_x(&self) -> f32 {
         (self.cols - 1) as f32 * self.cell

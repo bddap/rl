@@ -16,30 +16,34 @@ pub mod snapshot;
 pub mod vehicles;
 pub mod wire;
 
-/// What a peer advertises about its local world during formation/admission: the digest
-/// of the terrain bake it stands on. Two peers whose binaries embed different bakes stand
-/// on different mountains, so [`SyncStamp::agrees`] refuses them. The field is
-/// `pub(crate)`: [`SyncStamp::local`] is the honest constructor and
-/// [`SyncStamp::from_wire`] the link layer's decode path.
+/// Peers must agree on the ground and the presence of the pinned Sally rig.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SyncStamp {
     pub(crate) terrain_digest: u64,
+    pub(crate) sally: bool,
 }
 
 impl SyncStamp {
     /// Unset: [`membership::Membership`]'s pre-`with_stamp` start, and tests exercising
     /// formation mechanics rather than the sync check. A zero digest never agrees.
-    pub const ZERO: SyncStamp = SyncStamp { terrain_digest: 0 };
+    pub const ZERO: SyncStamp = SyncStamp {
+        terrain_digest: 0,
+        sally: false,
+    };
 
-    pub const WIRE_LEN: usize = 8;
+    pub const WIRE_LEN: usize = 9;
 
     pub fn to_wire(self) -> [u8; Self::WIRE_LEN] {
-        self.terrain_digest.to_le_bytes()
+        let mut bytes = [0; Self::WIRE_LEN];
+        bytes[..8].copy_from_slice(&self.terrain_digest.to_le_bytes());
+        bytes[8] = self.sally as u8;
+        bytes
     }
 
     pub fn from_wire(b: [u8; Self::WIRE_LEN]) -> Self {
         Self {
-            terrain_digest: u64::from_le_bytes(b),
+            terrain_digest: u64::from_le_bytes(b[..8].try_into().unwrap()),
+            sally: b[8] != 0,
         }
     }
 
@@ -48,7 +52,11 @@ impl SyncStamp {
     }
 
     pub fn local() -> Self {
+        Self::for_game(false)
+    }
+    pub fn for_game(sally: bool) -> Self {
         Self {
+            sally,
             terrain_digest: crab_world::terrain::gcr_bake_digest(),
         }
     }
@@ -57,7 +65,9 @@ impl SyncStamp {
     /// and mid-game admission ([`server::may_admit_joiner`]) both derive from this, so a
     /// joiner a host would refuse is exactly a peer formation would not start with.
     pub fn agrees(host: SyncStamp, peer: SyncStamp) -> bool {
-        host.terrain_digest != 0 && peer.terrain_digest == host.terrain_digest
+        host.sally == peer.sally
+            && host.terrain_digest != 0
+            && peer.terrain_digest == host.terrain_digest
     }
 }
 

@@ -50,6 +50,7 @@ fn run(pack: Vec<u8>) -> Result<()> {
     // The web launch surface: menu boot — solo, host, and join all drive the same
     // menu as native. No scripted lobby.
     net::render::run_game(net::render::GameConfig {
+        sally: None,
         launch: net::render::Launch::Menu,
         view: crab_world::RenderArgs::default(),
         asset_root: PathBuf::new(),

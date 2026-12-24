@@ -22,7 +22,7 @@ fn menu_handoff_installs_the_chosen_round() {
 
     let seed = 0x1234_5678;
     let round = super::app::start_round(ReadyMatch {
-        client: crate::formation::solo_client_for(seed),
+        client: crate::formation::solo_client_for(seed, net_proto::SyncStamp::local()),
         net: None,
     })
     .expect("a solo round always starts");

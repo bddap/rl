@@ -117,7 +117,11 @@ pub(super) fn capture(world: &mut World, tick: u64) -> VehicleFrame {
         })
         .collect();
     vehicles.sort_by_key(|v| v.pilot);
-    VehicleFrame { tick, vehicles }
+    VehicleFrame {
+        tick,
+        vehicles,
+        sally: super::sally::capture(world),
+    }
 }
 
 #[cfg(test)]

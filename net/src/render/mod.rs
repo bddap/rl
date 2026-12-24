@@ -87,6 +87,8 @@ mod physics_pump;
 mod pose;
 mod remote_vehicles;
 mod run_game;
+mod sally;
+pub use sally::SallyAssets;
 mod scene;
 // Offscreen evidence app (fp/net screenshot CLIs): fs PNG output, native tooling.
 #[cfg(not(target_family = "wasm"))]

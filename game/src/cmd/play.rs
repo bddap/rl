@@ -25,6 +25,10 @@ pub(crate) struct Args {
     #[arg(long, default_value_t = super::shared::DEFAULT_EXPECT)]
     expect: usize,
 
+    /// Private directory containing the pinned rig and actor on each peer.
+    #[arg(long)]
+    sally: Option<std::path::PathBuf>,
+
     #[command(flatten)]
     render: RenderArgs,
 }
@@ -40,6 +44,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         Launch::Menu
     };
     run_game(GameConfig {
+        sally: args.sally.as_deref().map(super::sally::load).transpose()?,
         launch,
         view: args.render,
         asset_root: crab_world::assets::native_asset_root(),

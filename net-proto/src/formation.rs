@@ -208,9 +208,9 @@ fn is_alone_at_timeout(expect: usize, live: usize) -> bool {
     expect > 1 && live == 1
 }
 
-pub fn solo_client_for(seed: u64) -> ClientSim {
+pub fn solo_client_for(seed: u64, stamp: crate::SyncStamp) -> ClientSim {
     let me = PlayerId(0);
-    ClientSim::new(seed, &[me], me)
+    ClientSim::for_game(seed, &[me], me, stamp)
 }
 
 pub fn early_peer_msgs(frozen: &Frozen) -> Vec<PeerMsg> {

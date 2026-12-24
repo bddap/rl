@@ -1,5 +1,5 @@
 use super::driver::{
-    LocalVehicle, PendingRound, drive_client_sim, ensure_round_installed, insert_core,
+    LocalVehicle, PendingRound, drive_client_sim, ensure_round_installed, install_round,
     teardown_round,
 };
 use super::input::{gather_input, grab_cursor, release_cursor};
@@ -24,8 +24,16 @@ pub enum AppPhase {
     Playing,
 }
 
-pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::Result<App> {
+pub fn build_windowed_app(
+    boot: Boot,
+    moon: crab_world::moon::Moon,
+    sally: Option<SallyAssets>,
+) -> anyhow::Result<App> {
     let mut app = App::new();
+    let stamp = net_proto::SyncStamp::for_game(sally.is_some());
+    if let Some(assets) = sally {
+        super::sally::install(&mut app, assets);
+    }
     let window = Window {
         title: "Giant Crab Rescue".into(),
         // gamescope forces fullscreen but a plain desktop leaves a Windowed app
@@ -89,6 +97,7 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
                 // origin must be current when poses/transforms are written, or a
                 // round's first frame renders against the previous locale (rl#354).
                 sync_ground_anchor.before(crab_world::ground::apply_ground_anchor),
+                super::sally::render,
                 reconcile_avatars,
                 apply_transforms,
                 super::audio::drive_wind,
@@ -128,19 +137,14 @@ pub fn build_windowed_app(boot: Boot, moon: crab_world::moon::Moon) -> anyhow::R
                 start_round(crate::menu::ReadyMatch { client, net })
                     .map_err(|msg| anyhow::anyhow!(msg))?
                     .into_ready();
-            let coord =
-                super::driver::coordinator(net, client.peers(), client.me(), client.sim().clone());
-            insert_core(&mut app, client, coord);
+            install_round(app.world_mut(), client, net);
             app.world_mut()
                 .resource_mut::<NextState<AppPhase>>()
                 .set(AppPhase::Playing);
         }
         Boot::Menu { seed } => {
             app.insert_resource(BootedWithMenu);
-            app.add_plugins(menu::MenuPlugin {
-                seed,
-                stamp: net_proto::SyncStamp::local(),
-            });
+            app.add_plugins(menu::MenuPlugin { seed, stamp });
         }
     }
 
@@ -186,9 +190,8 @@ pub(super) fn check_synced(synced: Option<bool>) -> Result<(), String> {
         return Ok(());
     }
     Err(
-        "refusing to start the round — a peer stands on a different world (its binary \
-         embeds a different terrain bake, so its ground would disagree with the poses it \
-         adopts). Fix: run the identical build on every device, then re-form the match."
+        "refusing to start the round — peers disagree on the terrain bake or Sally. \
+         Run the identical build with matching --sally settings, then re-form the match."
             .to_string(),
     )
 }

@@ -40,7 +40,7 @@ fn check_order<'a>(
     Ok(())
 }
 
-fn load(directory: &Path) -> Result<(Skeleton, Driver)> {
+pub(super) fn load(directory: &Path) -> Result<net::render::SallyAssets> {
     let bytes = pinned(&directory.join("sally.glb"), RIG)?;
     let skeleton = Skeleton::from_glb(&bytes).map_err(anyhow::Error::msg)?;
     ensure!(skeleton.bones.len() == 61, "expected 61 bones");
@@ -56,11 +56,15 @@ fn load(directory: &Path) -> Result<(Skeleton, Driver)> {
     )?;
     let actor = serde_json::from_slice(&pinned(&directory.join("policy.json"), ACTOR)?)?;
     let driver = Driver::new(&skeleton, actor).map_err(anyhow::Error::msg)?;
-    Ok((skeleton, driver))
+    Ok(net::render::SallyAssets {
+        skeleton,
+        driver,
+        glb: bytes,
+    })
 }
 
 pub fn check(directory: &Path) -> Result<()> {
-    let (skeleton, _) = load(directory)?;
+    let skeleton = load(directory)?.skeleton;
     println!(
         "Sally seed 66 loaded, {} physics bones match skin joint order",
         skeleton.bones.len()

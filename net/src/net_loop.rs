@@ -533,7 +533,7 @@ pub(crate) fn joined_from_frozen(
     // (players, extraction) supersedes. Early inputs ride the driver to
     // seed the host's server (see [`Coordinator::for_round`]) — never replayed into the client
     // sim, which would bypass the server's input streams.
-    let client = ClientSim::new(seed, &all_ids, frozen.me);
+    let client = ClientSim::for_game(seed, &all_ids, frozen.me, stamp);
     let server_eid = server_endpoint(&frozen.id_map);
     let early = early_peer_msgs(&frozen);
     let join_budget = JoinBudget::new(session.now_ms());
