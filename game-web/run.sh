@@ -5,7 +5,7 @@
 #
 #   run.sh build             — wasm build + wasm-bindgen into game-web/pkg
 #   run.sh dist              — build, then assemble game-web/dist: index.html, pkg/,
-#                              assets.pack (the WHOLE asset tree baked into one blob —
+#                              assets.pack (the public runtime assets baked into one blob —
 #                              a hosted build serves no loose asset files, rl#411
 #                              stage 6), version.txt
 #   run.sh serve             — dist, then serve it on http://127.0.0.1:8643

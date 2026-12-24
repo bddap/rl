@@ -1,5 +1,5 @@
-//! The baked-asset container (rl#411 stage 6): ONE opaque blob holding the full
-//! asset tree, so a hosted web build serves compiled artifacts only — never the raw
+//! The baked-asset container (rl#411 stage 6): ONE opaque blob holding the public
+//! runtime assets, so a hosted web build serves compiled artifacts only — never the raw
 //! asset files.
 //! The writer runs in the packager (`pack-assets`), the parser in the web entry;
 //! sharing one module makes format drift impossible.
@@ -99,31 +99,20 @@ pub fn read_pack(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     Ok(entries)
 }
 
-/// Pack every regular file under `root`, paths relative to it — the packager's one
-/// walk, here so the format and the tree traversal can't drift apart.
+const PUBLIC_ASSETS: &str = include_str!("../../net/required-assets.txt");
+
 pub fn pack_dir(root: &std::path::Path) -> Result<Vec<u8>> {
+    let root = root.canonicalize()?;
     let mut entries = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                let rel = path
-                    .strip_prefix(root)
-                    .map_err(|e| Error::new(ErrorKind::InvalidData, e))?
-                    .to_str()
-                    .ok_or_else(|| {
-                        Error::new(
-                            ErrorKind::InvalidData,
-                            format!("non-UTF-8 asset path: {}", path.display()),
-                        )
-                    })?
-                    .to_string();
-                entries.push((rel, std::fs::read(&path)?));
-            }
+    for name in PUBLIC_ASSETS.lines() {
+        let path = root.join(name);
+        if path.canonicalize()? != path {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                format!("linked asset: {name}"),
+            ));
         }
+        entries.push((name.to_owned(), std::fs::read(path)?));
     }
     write_pack(entries)
 }
@@ -131,6 +120,34 @@ pub fn pack_dir(root: &std::path::Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pack_only_public_runtime_files() {
+        let root = std::env::temp_dir().join(format!("rl-pack-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        for name in PUBLIC_ASSETS
+            .lines()
+            .chain(["sally/rig.glb", "canary.blend", "policy.json"])
+        {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, name).unwrap();
+        }
+        let entries = read_pack(&pack_dir(&root).unwrap()).unwrap();
+        assert_eq!(entries.len(), PUBLIC_ASSETS.lines().count());
+        for (name, bytes) in entries {
+            assert!(PUBLIC_ASSETS.lines().any(|path| path == name));
+            assert_eq!(bytes, name.as_bytes());
+        }
+        #[cfg(unix)]
+        {
+            let slot = root.join(PUBLIC_ASSETS.lines().next().unwrap());
+            std::fs::remove_file(&slot).unwrap();
+            std::os::unix::fs::symlink(root.join("canary.blend"), slot).unwrap();
+            assert!(pack_dir(&root).is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn roundtrip() {

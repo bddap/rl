@@ -234,6 +234,41 @@ brought the walks to the table's speeds, the last of them in the final generatio
   linear function of the view to 99.0% of their variance. A layer joins when a result
   shows that a weighted sum of the view holds a gait back.
 
+## Install Sally for the native game
+
+Use a licensed copy of the Blender source named in [NOTICE](../NOTICE) and
+the frozen seed 66 `policy.json` from #440. The actor is the output of
+`sally-train` at 4ea38fd with `--seed 66 --ticks 1250000` and the harness
+low-pass filter. Its SHA-256 is
+`9c61087567adbb125517dbbb428e9b42c224562524ee150ad62747ca6f2310c8`.
+
+From the repository root with Nix installed, set `SALLY_BLEND` to the
+licensed source path and `SALLY_ACTOR` to the frozen policy path. Keep both
+and the generated files outside the checkout and any public asset directory.
+
+If you need to reproduce the actor, use a separate checkout of 4ea38fd.
+Set `PRIVATE_OUT` to an empty private directory. With `SALLY_BLEND` exported, run
+`bash scripts/sally/sally.sh run "$PRIVATE_OUT" 1250000 66`. Use
+`$PRIVATE_OUT/train/policy.json` as `SALLY_ACTOR` and verify the digest above.
+Return to the current checkout for installation.
+
+```sh
+export SALLY_BLEND SALLY_ACTOR
+export SALLY_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/rl/sally"
+mkdir -p "$SALLY_DIR"
+bash scripts/sally/sally.sh rig "$SALLY_DIR/sally.glb"
+cp "$SALLY_ACTOR" "$SALLY_DIR/policy.json"
+nix-shell --run 'cargo run --release -p game -- check-sally "$SALLY_DIR"'
+```
+
+The export includes the skin and the physics hulls. The check pins both
+files by SHA-256, loads the actor into the driver and compares all 61 physics
+bones with the mesh’s skin joints in order. Run the last command again to
+verify an installation. It exits before starting a round.
+
+The browser packer reads only [the public manifest](../net/required-assets.txt).
+Keep the source and exports private even after packaging.
+
 ## References
 
 - Beyer, H.-G. & Schwefel, H.-P. (2002). Evolution strategies: a comprehensive

@@ -5,7 +5,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(about = "Pack every file under --root into an RLPACK1 blob at --out")]
+#[command(about = "Pack public runtime assets under --root into an RLPACK1 blob at --out")]
 struct Args {
     /// The asset tree to bake (the dir the game would mount as `assets/`).
     #[arg(long)]
