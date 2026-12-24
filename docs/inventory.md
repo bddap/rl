@@ -72,7 +72,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Change craft in place | `vehicle::manage_vehicles`, Pair and `kind_switch_morphs` | Keep the current switch for role trials since a second lobby would interrupt a rescue. |
 | Plane | `flight_control`, lift, throttle, rudder, turn and loop tests | Keep airspeed-dependent control because lining up a pass costs height and time. |
 | Ship | #40, `ShipControl`, strafe, spin, sink and match-velocity tests | Keep this distinct precision flight option for comparison without requiring a third rescuer. |
-| Craft recovery | `rescue_lost_crafts`, buried, escaped and nonfinite craft tests | Keep parking invalid bodies so a bad landing cannot strand the session. |
+| Craft recovery | `constrain_craft_to_tile`, `rescue_lost_crafts`, ship reversal and emergency parking tests | Keep pilots in control at the tile’s two-metre margin by stopping only outward motion. Park escaped, buried or nonfinite craft so play can continue. |
 | Cockpit | `cockpit_camera`, Pair, host and client cockpit clock tests | Keep first-person flight tied to actual physics poses so the approach is judgeable. |
 | Remote craft and exhaust | `vehicle_view`, model swap, silhouette and plume-axis tests | Keep visible thrust and collider-bounded models to signal a pilot's approach. |
 | Other runners | `reconcile_avatars`, Pair and Tree (capsule mesh) | Rework in **Ally silhouette** because a plain capsule gives no indication of the help a teammate needs. |

@@ -257,7 +257,34 @@ impl Plugin for VehiclePlugin {
                 .chain()
                 .before(PhysicsSet::SyncBackend)
                 .run_if(resource_exists::<VehicleControls>),
+        )
+        .add_systems(
+            FixedUpdate,
+            constrain_craft_to_tile.after(PhysicsSet::Writeback),
         );
+    }
+}
+
+/// Keep the pose and velocity handed to pilots inside the park margin.
+/// A body beyond the collider still needs full recovery before the next solve.
+fn constrain_craft_to_tile(
+    terrain: Res<crate::terrain::Terrain>,
+    mut crafts: Query<(&mut Transform, &mut Velocity), With<Vehicle>>,
+) {
+    let edge = terrain.half_span_min();
+    let bound = edge - CRAFT_EDGE_PARK_MARGIN_M;
+    for (mut transform, mut velocity) in &mut crafts {
+        for axis in [0, 2] {
+            let pos = transform.translation[axis];
+            if (bound..=edge).contains(&pos.abs()) {
+                if pos.abs() > bound {
+                    transform.translation[axis] = bound.copysign(pos);
+                }
+                if velocity.linear[axis] * pos > 0.0 {
+                    velocity.linear[axis] = 0.0;
+                }
+            }
+        }
     }
 }
 
@@ -531,8 +558,6 @@ fn rescue_lost_crafts(
         *velocity = Velocity::default();
         vehicle.throttle = 0.0;
         if finite {
-            // Reachable by legitimate long flight (nothing else stops a craft at the
-            // edge), so a warn — the fault tier is non-finite.
             warn!(
                 "rescue_lost_crafts: pilot {:?} craft left the world at translation={pos:?} \
                  — parked at rest at {parked:?} (rl#339)",
@@ -1641,6 +1666,63 @@ mod tests {
             prev < 100.0,
             "hypersonic launch must be dead within 16 ticks, still {prev} m/s"
         );
+    }
+
+    #[test]
+    fn ship_can_slide_along_the_margin_and_reverse_under_thrust() {
+        let bound = 512.0 - CRAFT_EDGE_PARK_MARGIN_M;
+        let (mut app, e) = app_with_vehicle(
+            VehicleKind::Ship,
+            Vec3::new(0.0, 10.0, bound - 0.1),
+            Vec3::Z,
+        );
+        set_cmd(&mut app, |cmd| cmd.thrust = Vec3::ONE);
+        for _ in 0..96 {
+            app.update();
+            let (t, _) = body(&app, e);
+            assert!(t.translation.z <= bound);
+        }
+        let (t, v) = body(&app, e);
+        assert_eq!(t.translation.z, bound);
+        assert_eq!(v.linear.z, 0.0);
+        assert!(t.translation.x > 1.0 && t.translation.y > 10.0);
+
+        set_cmd(&mut app, |cmd| cmd.thrust = Vec3::NEG_Z);
+        for _ in 0..32 {
+            app.update();
+        }
+        let (t, v) = body(&app, e);
+        assert!(t.translation.z < bound - 0.1 && v.linear.z < 0.0);
+    }
+
+    #[test]
+    fn ship_can_reverse_from_a_corner_at_world_scale() {
+        let edge = TerrainGrid::gcr().half_span_min();
+        let bound = edge - CRAFT_EDGE_PARK_MARGIN_M;
+        let mut app = headless_world(Arc::new(TerrainGrid::flat(edge)));
+        app.add_plugins(VehiclePlugin);
+        let corner = Vec3::new(-bound, 10.0, bound);
+        board_at(&mut app, P0, VehicleKind::Ship, corner);
+        let outward = Vec3::new(-1.0, 0.0, 1.0);
+        set_cmd(&mut app, |cmd| cmd.thrust = outward);
+        for _ in 0..32 {
+            app.update();
+        }
+        let e = app
+            .world_mut()
+            .query_filtered::<Entity, With<Vehicle>>()
+            .single(app.world())
+            .unwrap();
+        let (t, v) = body(&app, e);
+        assert_eq!(t.translation.xz(), corner.xz());
+        assert_eq!(v.linear.xz(), Vec2::ZERO);
+
+        set_cmd(&mut app, |cmd| cmd.thrust = -outward);
+        for _ in 0..32 {
+            app.update();
+        }
+        let (t, _) = body(&app, e);
+        assert!(t.translation.x > -bound && t.translation.z < bound);
     }
 
     /// rl#339: a craft outside the tile interior (where no ground collider exists)
