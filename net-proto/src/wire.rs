@@ -83,6 +83,7 @@ impl Outcome {
         match self {
             Outcome::Ongoing => 0,
             Outcome::Extracted => 1,
+            Outcome::PlaneStrike => 2,
         }
     }
 
@@ -90,6 +91,7 @@ impl Outcome {
         match tag {
             0 => Some(Outcome::Ongoing),
             1 => Some(Outcome::Extracted),
+            2 => Some(Outcome::PlaneStrike),
             _ => None,
         }
     }

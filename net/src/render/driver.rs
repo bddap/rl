@@ -47,11 +47,9 @@ pub(super) fn install_round(world: &mut World, client: ClientSim, net: Option<Ne
         accumulator: 0.0,
         dt_window: DtWindow::default(),
         prev,
-        reported_outcome: false,
         snap_buf: std::collections::VecDeque::new(),
         vehicle_buf: std::collections::VecDeque::new(),
         stalled: false,
-        logged_statuses: BTreeMap::new(),
         pending_pump: None,
     });
     scope.push(|w| {
@@ -276,11 +274,6 @@ pub(super) struct GameState {
     pub(super) accumulator: f64,
     dt_window: DtWindow,
     pub(super) prev: SimSnapshot,
-    /// Round-decided latch: set when this round's decided outcome has been reported, cleared
-    /// per Ongoing snapshot (a RESTART revives a decided round without rewinding the tick,
-    /// rl#204). Lives here — not a system `Local` — so a new round starts unlatched by
-    /// construction (rl#210).
-    reported_outcome: bool,
     snap_buf: std::collections::VecDeque<net_proto::snapshot::CoreSnapshot>,
     vehicle_buf: std::collections::VecDeque<VehicleFrame>,
     /// Snapshot-stall latch (rl#273): the last remote-adopt drain iteration consumed a tick
@@ -288,9 +281,6 @@ pub(super) struct GameState {
     /// end of the last adopted interval instead of wrapping — a stall renders as a clean
     /// hold, not a 30 Hz replay. Always false on the host: its drain steps every tick.
     stalled: bool,
-    /// Last logged per-player status, so an extraction edge leaves exactly one log line on
-    /// every peer.
-    logged_statuses: BTreeMap<PlayerId, PlayerStatus>,
     /// The host tick mid-pump (rl#396): the owed physics steps not yet run, if a tick
     /// is started but unfinalized. Paying a tick's whole 2-3-step physics pump inline
     /// in the crossing frame made TV frametimes bimodal, so the crossing frame runs
@@ -733,8 +723,6 @@ struct TickOutcome {
 fn exchange_tick(world: &mut World, role: PeerRole, local: &LocalControl) -> TickOutcome {
     let scripted_pack: Option<Input> = world.get_resource::<ScriptedPackInput>().map(|r| r.0);
     let mut state = world.non_send_mut::<GameState>();
-    // Plain `&mut GameState` (not `Mut`) so the adopt closure below can borrow the
-    // `reported_outcome` field disjointly from the `client` it runs against.
     let state = &mut *state;
     let me = state.client.me();
     let msg = state
@@ -784,13 +772,9 @@ fn exchange_tick(world: &mut World, role: PeerRole, local: &LocalControl) -> Tic
             state.stalled = take == 0;
             if take > 0 {
                 state.prev = SimSnapshot::capture(&state.client);
-                let reported_outcome = &mut state.reported_outcome;
-                let snaps: Vec<_> = state.snap_buf.drain(..take).collect();
-                state.client.adopt_snapshots(snaps, |c| {
-                    if c.sim().outcome() == Outcome::Ongoing {
-                        *reported_outcome = false;
-                    }
-                });
+                for snapshot in state.snap_buf.drain(..take) {
+                    state.client.apply_core_snapshot(snapshot);
+                }
                 state.client.reconcile_local_prediction();
                 let adopted_tick = state.client.next_tick();
                 while state
@@ -936,40 +920,10 @@ fn complete_pending_pump(world: &mut World, me: PilotId) {
         let state = world.non_send::<GameState>();
         state.coord.broadcast_step(&snap, &vehicles);
     }
-    {
-        let mut state = world.non_send_mut::<GameState>();
-        // Same per-tick latch clear as the adopt arm: an Ongoing tick means the
-        // round is (or just became, via RESTART) live, so the next decision must
-        // report even if this frame's unbounded catch-up drain also re-decides it.
-        if snap.outcome == Outcome::Ongoing {
-            state.reported_outcome = false;
-        }
-        state.client.apply_core_snapshot(snap);
-    }
-}
-
-/// Log each player's status edge exactly once per transition, on every peer, and report
-/// the round's decided outcome once per decision (the latch clears per Ongoing tick in
-/// the drain arms — a RESTART revives a decided round, rl#204).
-fn log_round_edges(world: &mut World) {
-    let mut state = world.non_send_mut::<GameState>();
-    let state = &mut *state;
-    for (pid, p) in state.client.sim().players() {
-        match state.logged_statuses.insert(pid, p.status()) {
-            Some(prev) if prev != p.status() => {
-                info!("player {:?}: {:?} -> {:?}", pid, prev, p.status());
-            }
-            _ => {}
-        }
-    }
-    state
-        .logged_statuses
-        .retain(|pid, _| state.client.sim().player(*pid).is_some());
-    let outcome = state.client.sim().outcome();
-    if !state.reported_outcome && outcome != Outcome::Ongoing {
-        state.reported_outcome = true;
-        info!("round decided: {outcome:?}");
-    }
+    world
+        .non_send_mut::<GameState>()
+        .client
+        .apply_core_snapshot(snap);
 }
 
 pub(super) fn drive_client_sim(world: &mut World) {
@@ -1036,8 +990,6 @@ fn advance_frame(world: &mut World, dt: f64) {
     // player, so once per frame — after the tick drain — is plenty. A remote-adopt client has
     // no server and drains nothing.
     crate::net_loop::surface_starvation(world.non_send_mut::<GameState>().server_mut());
-
-    log_round_edges(world);
 
     // Once per tick: every crossing completes the tick before it starts its own.
     if applied > 0 && world.non_send::<GameState>().pending_pump.is_some() {

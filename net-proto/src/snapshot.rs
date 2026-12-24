@@ -11,7 +11,7 @@ use crate::wire::{pos_bytes, pos_from_bytes};
 pub struct CoreSnapshot {
     /// The tick this snapshot is OF. A snapshot is a FULL state, so it versions the roster
     /// too — no separate roster epoch. (Clients adopt snapshots in arrival order:
-    /// [`crate::client::ClientSim::adopt_snapshots`].)
+    /// [`crate::client::ClientSim::apply_core_snapshot`].)
     pub tick: u64,
     pub players: BTreeMap<PlayerId, Player>,
     /// The run's objective point — per-run state since rl#305 (the host draws the
@@ -160,7 +160,6 @@ impl CoreSnapshot {
             0 => Lane::Absent,
             1 => Lane::Blocked,
             2 => Lane::Clear,
-            3 => Lane::Strike,
             _ => return Err(SnapshotDecodeError::BadTag),
         };
         let mut attempt = || {
@@ -188,6 +187,12 @@ impl CoreSnapshot {
             _ => return Err(SnapshotDecodeError::BadTag),
         };
         let outcome = Outcome::from_tag(r.byte()?).ok_or(SnapshotDecodeError::BadTag)?;
+
+        if (outcome != Outcome::Ongoing && inbound)
+            || (outcome == Outcome::PlaneStrike && lane == Lane::Absent)
+        {
+            return Err(SnapshotDecodeError::BadTag);
+        }
 
         let n_roster = u32::from_le_bytes(r.take::<4>()?) as usize;
         let mut roster = Vec::new();
@@ -265,6 +270,22 @@ mod tests {
         // the roundtrip exercises the map encoding.
         snap.input_next = BTreeMap::from([(PlayerId(0), 7), (PlayerId(1), 0)]);
         snap
+    }
+
+    #[test]
+    fn a_strike_requires_sally_and_ends_the_approach() {
+        let mut snap = sample();
+        snap.outcome = Outcome::PlaneStrike;
+        assert_eq!(
+            CoreSnapshot::from_bytes(&snap.to_bytes()),
+            Err(SnapshotDecodeError::BadTag)
+        );
+        snap.extraction.lane = Lane::Blocked;
+        snap.extraction.inbound = true;
+        assert_eq!(
+            CoreSnapshot::from_bytes(&snap.to_bytes()),
+            Err(SnapshotDecodeError::BadTag)
+        );
     }
 
     #[test]

@@ -509,7 +509,6 @@ pub enum Lane {
     Absent = 0,
     Blocked = 1,
     Clear = 2,
-    Strike = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -591,6 +590,7 @@ impl ExtractionPoint {
 pub enum Outcome {
     Ongoing,
     Extracted,
+    PlaneStrike,
 }
 
 #[derive(Debug, Clone)]
@@ -688,14 +688,21 @@ impl Sim {
     }
 
     pub(crate) fn update_lane(&mut self, clear: bool, strike: bool) {
-        if matches!(self.extraction.lane, Lane::Blocked | Lane::Clear) {
-            self.extraction.lane = if strike {
-                Lane::Strike
-            } else if clear {
-                Lane::Clear
-            } else {
-                Lane::Blocked
-            };
+        if self.outcome != Outcome::Ongoing || self.extraction.lane == Lane::Absent {
+            return;
+        }
+        if strike {
+            self.finish(Outcome::PlaneStrike);
+        } else {
+            self.extraction.lane = if clear { Lane::Clear } else { Lane::Blocked };
+        }
+    }
+
+    fn finish(&mut self, outcome: Outcome) {
+        self.outcome = outcome;
+        self.extraction.inbound = false;
+        for player in self.players.values_mut() {
+            player.vel = Vel::default();
         }
     }
 
@@ -807,6 +814,7 @@ impl Sim {
         }
 
         let ex = self.extraction.pos;
+        let mut caught = false;
         for (id, p) in self.players.iter_mut() {
             if p.status != PlayerStatus::InPlay {
                 continue;
@@ -843,6 +851,7 @@ impl Sim {
                 && within(p.pos.x, p.pos.z, ex.x, ex.z, EXTRACT_RADIUS)
             {
                 p.status = PlayerStatus::Extracted;
+                caught = true;
             } else if inputs[id].pressed(buttons::RATTLE)
                 && self.extraction.lane != Lane::Absent
                 && self.extraction.rattled_at().is_none()
@@ -862,11 +871,13 @@ impl Sim {
             }
         }
 
-        self.outcome = self.settle_outcome();
-        self.extraction.inbound = self.outcome == Outcome::Ongoing
-            && pilots.iter().any(|(id, pose)| {
+        if caught {
+            self.finish(Outcome::Extracted);
+        } else {
+            self.extraction.inbound = pilots.iter().any(|(id, pose)| {
                 self.has_player(*id) && self.extraction.crossing_ticks(pose).is_some()
             });
+        }
         false
     }
 
@@ -979,17 +990,6 @@ impl Sim {
         {
             Self::advance_player(p, inp);
         }
-    }
-
-    fn settle_outcome(&self) -> Outcome {
-        if self
-            .players
-            .values()
-            .any(|p| p.status == PlayerStatus::Extracted)
-        {
-            return Outcome::Extracted;
-        }
-        Outcome::Ongoing
     }
 
     pub fn state_hash(&self) -> u64 {
@@ -1159,14 +1159,12 @@ mod tests {
         sim.step(inputs, &BTreeMap::new())
     }
 
-    /// Put player 0 on the pad and extract, deciding the round.
-    fn extract(sim: &mut Sim) {
+    fn catch_line(sim: &mut Sim, runner: PlayerId) {
         sim.extraction.line_arrival = Some(sim.tick + 1);
-        sim.players.get_mut(&PlayerId(0)).unwrap().pos = sim.extraction.pos;
+        sim.players.get_mut(&runner).unwrap().pos = sim.extraction.pos;
         let mut inputs = neutral_for(sim);
-        inputs.insert(PlayerId(0), Input::new(0.0, 0.0, 0.0, buttons::ACTION));
+        inputs.insert(runner, Input::new(0.0, 0.0, 0.0, buttons::ACTION));
         step_on_foot(sim, &inputs);
-        assert_eq!(sim.outcome(), Outcome::Extracted);
     }
 
     /// Step with player 0 riding the fed craft state — the rl#355 handoff driver.
@@ -2147,7 +2145,8 @@ mod tests {
     #[test]
     fn outcome_is_frozen_once_decided() {
         let mut sim = Sim::new(0, &players(1));
-        extract(&mut sim);
+        catch_line(&mut sim, PlayerId(0));
+        assert_eq!(sim.outcome(), Outcome::Extracted);
         let snapshot = |s: &Sim| (s.players().collect::<Vec<_>>(), s.extraction(), s.outcome());
         let frozen = snapshot(&sim);
         let mut walk = neutral_for(&sim);
@@ -2553,14 +2552,12 @@ mod tests {
         assert!(host.extraction().drawing_sally(fired + 8 * TICK_HZ - 1));
         assert!(!host.extraction().drawing_sally(fired + 8 * TICK_HZ));
         assert_eq!(host.extraction().lane, Lane::Blocked);
-        for (clear, strike, expected) in [
-            (false, false, Lane::Blocked),
-            (true, false, Lane::Clear),
-            (false, false, Lane::Blocked),
-            (false, true, Lane::Strike),
-            (true, false, Lane::Strike),
+        for (clear, expected) in [
+            (false, Lane::Blocked),
+            (true, Lane::Clear),
+            (false, Lane::Blocked),
         ] {
-            host.update_lane(clear, strike);
+            host.update_lane(clear, false);
             step_on_foot(&mut host, &pull);
             peer.apply_core_snapshot(
                 CoreSnapshot::from_bytes(&host.core_snapshot().to_bytes()).unwrap(),
@@ -2571,6 +2568,63 @@ mod tests {
         host.reset();
         assert_eq!(host.extraction().rattled_at(), None);
         assert_eq!(host.extraction().lane, Lane::Blocked);
+    }
+
+    #[test]
+    fn late_join_gets_the_decision_until_retry_even_after_the_rescuer_leaves() {
+        use crate::{
+            SyncStamp,
+            client::{ClientSim, TickMsg},
+            server::Server,
+        };
+        let me = PlayerId(0);
+        let runner = PlayerId(1);
+        for result in [Outcome::Extracted, Outcome::PlaneStrike] {
+            let mut sim = Sim::for_game(281, &[me, runner], true);
+            sim.players.get_mut(&me).unwrap().vel.x = 300;
+            if result == Outcome::PlaneStrike {
+                sim.extraction.inbound = true;
+                sim.update_lane(false, true);
+            }
+            catch_line(&mut sim, runner);
+            assert_eq!(sim.outcome(), result);
+            assert_eq!(sim.player(me).unwrap().vel(), Vel::default());
+            sim.update_lane(true, true);
+            sim.despawn_departed_player(runner);
+            let mut host = Server::new(me, &[me], sim);
+            let join = host.admit(SyncStamp::for_game(true));
+            let mut peer = ClientSim::join_at(0, &join.roster, join.pid, join.effective_tick);
+            let restart = join.effective_tick + 2;
+            for issue_tick in host.sim().tick()..=restart {
+                let buttons = if issue_tick == restart {
+                    buttons::RESTART
+                } else {
+                    0
+                };
+                host.advance(TickMsg {
+                    issue_tick,
+                    input: Input::new(0., 0., 0., buttons),
+                    pilot: None,
+                });
+                let bytes = host.step_next(Default::default()).snapshot;
+                if issue_tick < join.effective_tick {
+                    continue;
+                }
+                peer.apply_core_snapshot(CoreSnapshot::from_bytes(&bytes).unwrap());
+                assert!(peer.sim().has_player(join.pid));
+                assert!(!peer.sim().extraction().inbound);
+                assert_eq!(
+                    peer.sim().outcome(),
+                    if issue_tick == restart {
+                        Outcome::Ongoing
+                    } else {
+                        result
+                    }
+                );
+            }
+            assert_eq!(peer.sim().extraction().line_arrival, None);
+            assert_eq!(peer.sim().extraction().lane, Lane::Blocked);
+        }
     }
 
     #[test]
@@ -2629,7 +2683,8 @@ mod tests {
     #[test]
     fn restart_works_after_the_round_is_decided() {
         let mut sim = Sim::new(0, &players(1));
-        extract(&mut sim);
+        catch_line(&mut sim, PlayerId(0));
+        assert_eq!(sim.outcome(), Outcome::Extracted);
         let tick_at_end = sim.tick();
         let mut restart = BTreeMap::new();
         restart.insert(PlayerId(0), Input::new(0.0, 0.0, 0.0, buttons::RESTART));

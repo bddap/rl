@@ -65,8 +65,8 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Jump and landing | Space or South, held and tapped peaks, coyote time and buffered landing tests | Keep variable height and forgiving takeoff for uneven ground. |
 | Slide | C or LT, `slide_entry_bursts` and `slide_jump` | Keep the single burst because speed has to be earned before another skid. |
 | Spawn location and facing | `SpawnFrame`, Solo restart and tile-interior test | Keep seeded placement for repeatable trials across grades. |
-| Extraction | Click or right trigger, Goal, `airborne_walker_cannot_extract` | Rework in **First rescue** because any one grounded arrival currently wins without help. |
-| End of round | `Sim::settle_outcome`, `log_round_edges`, frozen-outcome test | Rework in **Round result** because the two states Ongoing and Extracted cannot explain a failed save. |
+| Extraction | Click or right trigger, Goal, `airborne_walker_cannot_extract` | Keep the grounded catch because it requires a delivered line even when playing alone. |
+| End of round | `Sim::outcome`, `update_bank`, late join and retry test | Keep the shared catch or plane strike result so everyone sees the cause and can retry. |
 | Retry | `Sim::step`, Solo and `restart_keeps_two_peers` | Keep the shared edge-triggered reset so a held input cannot keep rerolling the start. |
 | Board and exit | `driver::apply_vehicle_request`, Pair, boarding and plane-exit momentum tests | Keep velocity transfer so leaving a fast craft has consequences. |
 | Change craft in place | `vehicle::manage_vehicles`, Pair and `kind_switch_morphs` | Keep the current switch for role trials since a second lobby would interrupt a rescue. |

@@ -163,20 +163,6 @@ impl ClientSim {
         self.inputs = self.inputs.split_off(&next_unconsumed);
     }
 
-    pub fn adopt_snapshots(
-        &mut self,
-        snapshots: impl IntoIterator<Item = CoreSnapshot>,
-        mut on_adopt: impl FnMut(&Self),
-    ) -> usize {
-        let mut adopted = 0;
-        for snap in snapshots {
-            self.apply_core_snapshot(snap);
-            adopted += 1;
-            on_adopt(self);
-        }
-        adopted
-    }
-
     // Live only via `net`'s render driver outside tests (rl#248).
     pub fn reconcile_local_prediction(&mut self) {
         let me = self.me;
@@ -342,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn adopt_snapshots_follows_a_host_restart() {
+    fn snapshot_adoption_follows_a_host_restart() {
         use crate::sim::buttons;
 
         let me = PlayerId(0);
@@ -363,8 +349,10 @@ mod tests {
         }
 
         let mut seen = Vec::new();
-        let adopted = client.adopt_snapshots(arrivals, |c| seen.push(c.sim().tick()));
-        assert_eq!(adopted, 7, "every arrival adopted — none gated away");
+        for snapshot in arrivals {
+            client.apply_core_snapshot(snapshot);
+            seen.push(client.sim().tick());
+        }
         assert_eq!(
             seen,
             [1, 2, 3, 4, 5, 6, 7],

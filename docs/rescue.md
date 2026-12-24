@@ -53,8 +53,17 @@ committing to a low pass. Alone, pull first and board while she walks.
 
 The clear signal covers a straight flight down the centre from either
 starting slot. It turns green once Sally’s last limb clears the wing path.
-A wide or turning plane can still hit her. **PLANE STRIKE** records a
-physical hit until retry. Round failure is still to come.
+A wide or turning plane can still hit her.
+
+## Ending a round
+
+Catch the line on foot and everyone sees **RESCUED / LINE CAUGHT**.
+If a plane touches Sally first, everyone sees **FAILED / PLANE HIT SALLY**.
+The result stays up for teammates who join later, even if the runner leaves.
+A missed drop or an expired line still leaves time for another pass.
+
+Press **R** or gamepad **Start** to retry. Either player can restart the
+whole group on a fresh approach. The result, line and diversion clear together.
 
 ## What happened on the hill
 
@@ -98,7 +107,7 @@ Keep the thrill of catching on arrival and give a late runner a visible line
 to chase. The pilot must see the approach before the ally disappears below
 the nose. The runner needs warning before the view fills with the plane.
 
-## One pass, two chances to save someone
+## Design proposal for a full rescue
 
 1. **Scout.** Show the tide climbing the landing posts. Put a tall, forked
    gate on the near lip and a winch on the far wall. The pilot chooses an

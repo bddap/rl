@@ -350,7 +350,11 @@ mod overlay {
 
     pub const PAD_STICK_DEADZONE: f32 = 0.15;
 
-    fn spawn_glyph(parent: &mut ChildSpawnerCommands, asset_server: &AssetServer, glyph: Glyph) {
+    pub fn spawn_glyph(
+        parent: &mut ChildSpawnerCommands,
+        asset_server: &AssetServer,
+        glyph: Glyph,
+    ) {
         match glyph {
             Glyph::Icon(path) => {
                 parent.spawn((
@@ -653,5 +657,5 @@ pub use overlay::PAD_STICK_DEADZONE;
 #[cfg(feature = "render")]
 pub use overlay::{
     ActiveContext, ActiveDevice, ControlInput, ControlsOverlayPlugin, ControlsOverlayRoot,
-    ControlsRevealed, spawn_controls_ui, track_active_device, update_controls_ui,
+    ControlsRevealed, spawn_controls_ui, spawn_glyph, track_active_device, update_controls_ui,
 };

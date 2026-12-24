@@ -1,9 +1,13 @@
 use super::{driver::GameState, *};
 use bevy::audio::PlaybackSettings;
+use crab_world::controls::{Device, spawn_glyph};
 use net_proto::sim::{ExtractionPoint, Lane, TICK_HZ, UNIT, ground_at};
 
 #[derive(Component)]
 pub(super) struct Gate;
+
+#[derive(Component)]
+pub(super) struct Retry;
 
 #[derive(Component)]
 pub(super) struct Warning(Option<Handle<AudioSource>>);
@@ -27,6 +31,7 @@ const AMBER: Color = Color::srgb(1., 0.77, 0.18);
 
 pub(super) fn spawn(
     mut commands: Commands,
+    assets: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut sounds: Option<ResMut<Assets<AudioSource>>>,
@@ -74,30 +79,68 @@ pub(super) fn spawn(
             }
         });
 
-    commands.spawn((
-        DespawnOnExit(AppPhase::Playing),
-        Bank {
-            sound: sounds.as_mut().map(|a| {
-                a.add(AudioSource {
-                    bytes: include_bytes!("rattle.ogg").as_slice().into(),
-                })
-            }),
-            heard: None,
-        },
-        Text::default(),
-        TextFont {
-            font_size: FontSize::Px(22.),
-            ..default()
-        },
-        TextColor(AMBER),
-        Node {
-            position_type: PositionType::Absolute,
-            top: percent(13),
-            justify_self: JustifySelf::Center,
-            ..default()
-        },
-        BackgroundColor(Color::srgb(0.035, 0.065, 0.105)),
-    ));
+    let retry = controls::context_binding(&controls::BINDINGS, GcrContext::OnFoot, Action::Restart);
+    commands
+        .spawn((
+            DespawnOnExit(AppPhase::Playing),
+            Node {
+                position_type: PositionType::Absolute,
+                top: percent(13),
+                justify_self: JustifySelf::Center,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .with_children(|panel| {
+            let background = BackgroundColor(Color::srgb(0.035, 0.065, 0.105));
+            panel.spawn((
+                Bank {
+                    sound: sounds.as_mut().map(|a| {
+                        a.add(AudioSource {
+                            bytes: include_bytes!("rattle.ogg").as_slice().into(),
+                        })
+                    }),
+                    heard: None,
+                },
+                Text::default(),
+                TextFont {
+                    font_size: FontSize::Px(22.),
+                    ..default()
+                },
+                TextColor(AMBER),
+                background,
+            ));
+            panel
+                .spawn((
+                    Retry,
+                    Visibility::Hidden,
+                    Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(10),
+                        padding: UiRect::axes(px(14), px(7)),
+                        ..default()
+                    },
+                    background,
+                ))
+                .with_children(|row| {
+                    row.spawn((
+                        Text::new("Retry"),
+                        TextFont {
+                            font_size: FontSize::Px(21.),
+                            ..default()
+                        },
+                    ));
+                    for device in [Device::KeyboardMouse, Device::Gamepad] {
+                        if device == Device::Gamepad {
+                            row.spawn(Text::new("or"));
+                        }
+                        for glyph in retry.glyphs(device) {
+                            spawn_glyph(row, &assets, glyph);
+                        }
+                    }
+                });
+        });
     let sound = sounds.map(|mut sounds| {
         sounds.add(AudioSource {
             bytes: include_bytes!("inbound.ogg").as_slice().into(),
@@ -169,6 +212,7 @@ pub(super) fn update_bank(
     state: NonSend<GameState>,
     playing: Query<Entity, With<Rattle>>,
     mut ripple: Single<(&mut Visibility, &mut Transform), With<Ripple>>,
+    mut retry: Single<&mut Visibility, (With<Retry>, Without<Ripple>)>,
     mut bank: Single<(&mut Bank, &mut Text, &mut TextColor)>,
     mut commands: Commands,
 ) {
@@ -201,14 +245,26 @@ pub(super) fn update_bank(
     } else {
         Visibility::Hidden
     };
+    let sim = state.client.sim();
+    if let Some((result, tint)) = match sim.outcome() {
+        Outcome::Ongoing => None,
+        Outcome::Extracted => Some(("  RESCUED  /  LINE CAUGHT  ", Color::srgb(0.35, 1., 0.7))),
+        Outcome::PlaneStrike => Some(("  FAILED  /  PLANE HIT SALLY  ", Color::srgb(1., 0.5, 0.3))),
+    } {
+        **retry = Visibility::Visible;
+        if text.0 != result {
+            text.0 = result.to_owned();
+            color.0 = tint;
+        }
+        return;
+    }
+    **retry = Visibility::Hidden;
     let (label, mut tint) = match extraction.lane {
         Lane::Absent => ("", AMBER),
         Lane::Blocked if extraction.rattled_at().is_none() => ("  SALLY BLOCKS THE LANE  ", AMBER),
         Lane::Blocked => ("  BANK RATTLED  /  LANE BLOCKED  ", AMBER),
         Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
-        Lane::Strike => ("  PLANE STRIKE  ", Color::srgb(1., 0.38, 0.3)),
     };
-    let sim = state.client.sim();
     let tick = sim.tick();
     let mut message = label.to_owned();
     let mut append = |line: &str| {
@@ -232,9 +288,7 @@ pub(super) fn update_bank(
         }
     }
     if let Some(age) = extraction.line_age(tick) {
-        if sim.outcome() == Outcome::Extracted {
-            append("LINE CAUGHT");
-        } else if extraction.line_open(tick) {
+        if extraction.line_open(tick) {
             let seconds = (ExtractionPoint::LINE_TICKS - age).div_ceil(TICK_HZ);
             let action =
                 controls::context_binding(&controls::BINDINGS, GcrContext::OnFoot, Action::Extract);
@@ -307,16 +361,61 @@ fn inbound_plane(sim: &net_proto::sim::Sim, me: PlayerId) -> net_proto::sim::Pil
     }
 }
 
+#[cfg(test)]
+fn hud_app(me: PlayerId) -> App {
+    let mut app = App::new();
+    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<AudioSource>>()
+        .add_systems(Startup, spawn);
+    app
+}
+
+#[test]
+fn the_result_replaces_pass_prompts_until_retry() {
+    let mut app = hud_app(PlayerId(0));
+    app.add_systems(Update, update_bank);
+    for (outcome, expected) in [
+        (Outcome::Extracted, "RESCUED  /  LINE CAUGHT"),
+        (Outcome::Ongoing, "SALLY BLOCKS THE LANE"),
+        (Outcome::PlaneStrike, "FAILED  /  PLANE HIT SALLY"),
+        (Outcome::Ongoing, "SALLY BLOCKS THE LANE"),
+    ] {
+        let mut state = app.world_mut().non_send_mut::<GameState>();
+        let mut snap = state.client.core_snapshot();
+        snap.tick += 1;
+        snap.extraction.lane = Lane::Blocked;
+        snap.outcome = outcome;
+        let decided = outcome != Outcome::Ongoing;
+        snap.extraction.drop_line = decided.then_some(net_proto::sim::Attempt {
+            tick: snap.tick,
+            hit: true,
+        });
+        state.client.apply_core_snapshot(snap);
+        app.update();
+        let world = app.world_mut();
+        let text = world
+            .query_filtered::<&Text, With<Bank>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(text.trim(), expected);
+        let retry = world
+            .query_filtered::<&Visibility, With<Retry>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(*retry == Visibility::Visible, decided);
+    }
+}
+
 #[test]
 fn the_last_second_cannot_promise_a_second_delivery() {
     let me = PlayerId(0);
     let mut sim = net_proto::sim::Sim::new(7, &[me]);
-    let mut app = App::new();
-    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
-    app.init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, update_bank);
+    let mut app = hud_app(me);
+    app.add_systems(Update, update_bank);
     let plane = inbound_plane(&sim, me);
     let release = BTreeMap::from([(me, Input::new(0., 0., 0., buttons::DROP_LINE))]);
     let pilots = BTreeMap::from([(me, plane)]);
@@ -361,13 +460,8 @@ fn solo_warning_sounds_once_cancels_and_rearms() {
     use net_proto::sim::{Sim, Vel};
     let me = PlayerId(0);
     let mut sim = Sim::new(7, &[me]);
-    let mut app = App::new();
-    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
-    app.init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .init_resource::<Assets<AudioSource>>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, update);
+    let mut app = hud_app(me);
+    app.add_systems(Update, update);
     let plane = inbound_plane(&sim, me);
     let mut previous = None;
     for inbound in [false, true, true, false, true] {
@@ -407,13 +501,8 @@ fn solo_warning_sounds_once_cancels_and_rearms() {
 #[test]
 fn a_retry_silences_the_rattle_and_rearms_it() {
     let me = PlayerId(0);
-    let mut app = App::new();
-    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
-    app.init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .init_resource::<Assets<AudioSource>>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, update_bank);
+    let mut app = hud_app(me);
+    app.add_systems(Update, update_bank);
     let mut first = None;
     for (tick, pull) in [(1, Some(1)), (2, Some(1)), (3, None), (4, Some(4))] {
         let mut state = app.world_mut().non_send_mut::<GameState>();

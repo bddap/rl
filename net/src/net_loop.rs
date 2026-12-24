@@ -1,7 +1,7 @@
 //! The per-round network coordination layer: [`Coordinator`] (solo/host server vs remote
 //! client) and [`NetDriver`], the roster bookkeeping a windowed frame drives over the
 //! poll-driven [`Session`]. A remote client ships inputs UP and adopts the host's
-//! authoritative snapshots DOWN ([`ClientSim::adopt_snapshots`]) — it never re-steps the
+//! authoritative snapshots DOWN ([`ClientSim::apply_core_snapshot`]) — it never re-steps the
 //! sim; that contract is stated once, here, and every arm below leans on it.
 
 use std::collections::BTreeMap;
@@ -96,7 +96,7 @@ pub struct NetDriver {
 #[derive(Default)]
 pub struct Exchanged {
     /// Host-authoritative game states this remote client drained, in ARRIVAL order, for
-    /// [`ClientSim::adopt_snapshots`]. Empty on the solo/host arm (its client reads the
+    /// [`ClientSim::apply_core_snapshot`]. Empty on the solo/host arm (its client reads the
     /// server it runs).
     pub snapshots: Vec<CoreSnapshot>,
     pub vehicle_frames: Vec<VehicleFrame>,
