@@ -54,7 +54,7 @@ commands the servos and nothing else.
   direction the crab's left side faced at spawn.
 - **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per simulated second.
   Each tick has three physics substeps. Each substep builds the multibody mass
-  matrix once and reuses it for 12 projected Gauss–Seidel passes. The hinges have
+  matrix once and reuses it for 20 projected Gauss–Seidel passes. The hinges have
   passive damping of 0.0001 N·m·s/rad to keep the light links within their stops.
   The floating base has no damping.
   Contacts carry friction in every solver pass, so a servo-loaded foot cannot slide

@@ -37,7 +37,7 @@ pub(crate) fn configure_solver(mut contexts: Query<&mut RapierContextSimulation>
         let params = &mut context.integration_parameters;
         // Each solver iteration rebuilds the whole multibody mass matrix. PGS passes reuse it.
         params.num_solver_iterations = 1;
-        params.num_internal_pgs_iterations = 12;
+        params.num_internal_pgs_iterations = 20;
         params.friction_in_bias_pass = true;
         params.contact_softness.natural_frequency = CONTACT_HZ;
         params.static_contact_softness.natural_frequency = CONTACT_HZ;
