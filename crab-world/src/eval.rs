@@ -95,6 +95,8 @@ pub struct Observation {
     /// World-space horizontal unit vector the crab's left side faced at spawn; the
     /// walks count sideways travel toward it or away.
     pub spawn_left: Vec3,
+    pub grade: Vec2,
+    pub ground_height: f32,
 }
 
 /// `action[i]` drives the servo of hinge `i`, in [`Observation::hinges`] order: 0
@@ -269,7 +271,13 @@ impl Servos {
             })
             .collect::<Vec<_>>();
         let poses: Vec<Transform> = bones.iter().map(|b| b.pose).collect();
+        let p = poses[0].translation;
+        let (ground, grade) = world
+            .resource::<crate::terrain::Terrain>()
+            .surface(p.x.into(), p.z.into());
         Observation {
+            ground_height: ground as f32,
+            grade,
             task,
             tick,
             bones,

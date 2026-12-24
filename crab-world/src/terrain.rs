@@ -212,6 +212,11 @@ impl TerrainGrid {
     /// translates. Callers with exact (fixed-point-derived) coordinates keep their
     /// precision by entering here.
     pub fn height_f64(&self, x: f64, z: f64) -> f64 {
+        self.surface(x, z).0
+    }
+
+    /// Height and rise per metre toward +X and +Z on the same triangle.
+    pub(crate) fn surface(&self, x: f64, z: f64) -> (f64, Vec2) {
         let u = ((x / self.extent_x() as f64 + 0.5) * (self.cols - 1) as f64)
             .clamp(0.0, (self.cols - 1) as f64);
         let v = ((z / self.extent_z() as f64 + 0.5) * (self.rows - 1) as f64)
@@ -224,9 +229,15 @@ impl TerrainGrid {
         let h01 = self.at(row, col + 1) as f64;
         let h11 = self.at(row + 1, col + 1) as f64;
         if fu + fv <= 1.0 {
-            h00 + (h10 - h00) * fv + (h01 - h00) * fu
+            (
+                h00 + (h10 - h00) * fv + (h01 - h00) * fu,
+                Vec2::new((h01 - h00) as f32, (h10 - h00) as f32) / self.cell,
+            )
         } else {
-            h11 + (h10 - h11) * (1.0 - fu) + (h01 - h11) * (1.0 - fv)
+            (
+                h11 + (h10 - h11) * (1.0 - fu) + (h01 - h11) * (1.0 - fv),
+                Vec2::new((h11 - h10) as f32, (h11 - h01) as f32) / self.cell,
+            )
         }
     }
 
@@ -633,7 +644,10 @@ pub(crate) mod tests {
             for tri in [t1.expect("left tri"), t2.expect("right tri")] {
                 // The triangle centroid is strictly inside, so no diagonal/edge ties.
                 let c = (tri.a + tri.b + tri.c) / 3.0;
-                let sampled = g.height(c.x, c.z);
+                let (height, grade) = g.surface(c.x.into(), c.z.into());
+                let normal = (tri.b - tri.a).cross(tri.c - tri.a);
+                assert!((grade + normal.xz() / normal.y).length() < 0.001);
+                let sampled = height as f32;
                 assert!(
                     (sampled - c.y).abs() < 1e-2,
                     "cell ({row},{col}): sampler {sampled} vs collider {}",

@@ -30,8 +30,9 @@ adjacent height samples 30 m apart on the triangles touching the seam.
 
 ## Replay protocol
 
-Use the first revision printed by
-`git log --reverse -S '## Bank contact regression' --format=%H -- docs/hills.md`.
+Use `d7563d9` for the seed 66 baseline and the first revision printed by
+`git log --reverse -S '## Hill policy validation' --format=%H -- docs/hills.md`
+for the trained policy.
 Use the project shell, release profile and default crab-world features. Terrain SHA-256
 `1076f9781b804b48034c8dd2415382e9f3fe47c983022d2911cabb476907d326`.
 Use the [licensed setup](policy.md) and the following pins for every row.
@@ -40,7 +41,9 @@ Use the [licensed setup](policy.md) and the following pins for every row.
   `b01cb55e5da669ad10ba17c9286206c13e3e81e44ec73c6e87123204a658e052`.
 * Frozen #440 actor, seed 66, 1,250,000 training ticks at 4ea38fd,
   SHA-256 `9c61087567adbb125517dbbb428e9b42c224562524ee150ad62747ca6f2310c8`.
-  Training and both arms of the test use the post-4ea38fd servo filter.
+* Hill policy SHA-256
+  `779ca05ee2d98c2f30b4429a837ed1fb17d712dee8ac433d9934e916ca1a772f`.
+  Training and evaluation of both actors use the post-4ea38fd servo filter.
 
 The measurement used a temporary headless probe. To repeat it with the
 [game driver](../net/src/render/sally.rs) as a guide, use these steps.
@@ -54,7 +57,9 @@ The measurement used a temporary headless probe. To repeat it with the
 2. Run one startup update, then 512 fixed steps at 64 Hz. Before each step
    with all joint handles present, use `Servos::observe` with `WalkLeft`,
    a command counter starting at zero and the rotated model left vector.
-   Subtract ground height under the carapace from every observed bone Y.
+   The observation supplies the grade and ground height under the carapace.
+   The readout subtracts that height when computing clearance. At d7563d9
+   subtract ground height from the observed Y coordinates before acting.
    Feed `Driver::act` to `Servos::drive`. For each matched control replace
    the action vector with zeros. Keep driving after arrival. Each trial
    produced 511 actions after the first physics step created the joints.
@@ -98,11 +103,10 @@ The candidate completed all 512 ticks with finite poses and zero joint excess. I
 advanced 170 mm. This exercises the change in supporting faces even though
 the carapace stops short of the seam.
 
-## Results
+## Seed 66 baseline
 
 The frozen seed 66 actor passed **12 of 30** starts. Only the level crossing passed all
-six. Zero action passed **0 of 30**. Keep the flat control and train for
-the failed legs before testing H.
+six. Zero action passed **0 of 30**. H stayed out of training.
 
 Each triple follows the offset order above. Distances are millimetres,
 rounded after scoring. Progress and ΔZ are final displacements. Arrival
@@ -138,3 +142,72 @@ arrival. Zero shows signed progress under zero action.
 All 30,720 physics steps had finite poses, zero excess beyond the joint
 tolerance and no fully buried hull. The zero controls show that passive
 sliding alone cannot explain the misses.
+
+## Hill policy validation
+
+One frozen policy passed **30/30 required starts and 6/6 held out**. H ran
+only after the digest was fixed, the other crossings passed and the four
+flat tasks matched. Zero action passed 0/36. In 36,864 steps there were no
+falls, nonfinite poses, joint excesses or fully buried hulls. No recovery
+was needed. The steep ascent at centre used all 512 ticks, so the test
+gives no spare time for a turn there.
+
+Offsets, units and scoring are the same as in the baseline.
+
+| Leg and heading | Progress | Slip | ΔZ | Arrival | Pass | Zero |
+| --- | --- | --- | --- | --- | ---: | --- |
+| F +X | 511/511/524 | 10/10/10 | 123/123/97 | 401/401/373 | 3/3 | 0/0/0 |
+| F −X | 516/516/516 | 10/10/10 | -84/-84/-84 | 399/399/399 | 3/3 | 0/0/0 |
+| G +X | 620/623/624 | 5/5/5 | -83/-77/-68 | 327/327/326 | 3/3 | -1/-1/-1 |
+| G −X | 447/449/453 | 7/6/6 | 123/125/120 | 458/456/454 | 3/3 | 1/1/1 |
+| B +X | 538/533/540 | 5/5/4 | -14/-3/-25 | 383/387/380 | 3/3 | -3/-3/-3 |
+| B −X | 508/504/499 | 5/5/5 | -29/-33/-37 | 388/396/400 | 3/3 | 4/4/4 |
+| S +X | 403/401/402 | 6/6/6 | -4/-10/-3 | 510/512/511 | 3/3 | -9/-9/-9 |
+| S −X | 586/596/581 | 3/3/3 | -75/-71/-80 | 305/303/309 | 3/3 | 11/11/11 |
+| T +X | 406/407/406 | 5/5/5 | -110/-110/-107 | 506/505/506 | 3/3 | 0/0/0 |
+| T −X | 406/403/403 | 4/4/4 | -138/-131/-138 | 501/509/509 | 3/3 | 0/0/0 |
+| H +X | 573/573/573 | 5/5/5 | -53/-85/-57 | 359/360/358 | 3/3 | -3/-3/-3 |
+| H −X | 507/506/500 | 5/5/6 | 22/21/19 | 396/398/402 | 3/3 | 3/3/3 |
+
+### Training and flat controls
+
+At d7563d9 the baseline fell on all three S ascents. On T +X the carapace
+moved 493 mm downhill at centre even though its heading ended within 2°
+of the command. Zero action drifted 10 mm downhill there.
+The hill policy retains the level readout and selects a trained readout
+by the dominant grade relative to the requested walk. No site coordinates,
+arrival tests or route labels enter that decision.
+
+The following post-4ea38fd searches used the pinned rig and game physics
+at d7563d9. The budget column counts episodes times physics ticks, including
+parent and offset checks within each listed run. Search favoured signed
+progress with penalties for drift, tilt and invalid contacts. Short trials
+screened candidates. Qualification used the full crossing contract.
+[The reconstruction script](../scripts/sally/hills.py) replays the selected
+random draws from the listed streams starting with the seed 66 weights.
+It reconstructs the checkpoint without scoring candidates. It omits generations
+that consumed no draws and contributed no weights.
+
+| Seed | Training task | Budget |
+| --- | --- | ---: |
+| 15030449 | S ascent, scale and stride | 144 × 110 |
+| 15030450 | S ascent, four strides | 129 × 220 |
+| 15030451 | S ascent, refine by hinge and stride | 336 × 220 |
+| 15030452 | T both ways, shared weights | 274 × 165 |
+| 15030453 | T gravity trim versus stride changes, F checks | 104 × 512 |
+| 15030455 | Traverse with front higher | 45 × 512 |
+| 15030456 | Traverse with back higher | 43 × 512 |
+| 15030458 | S ascent, vary stride rate and weights | 549 × 256 |
+| 15030459 | S ascent and G, B, S qualification | 36 × 512 |
+
+The 15030451 search supplied the descent weights and the starting point for
+the ascent search. The front-high branch uses 15030452 then 15030455.
+The back-high branch uses the sixth joint's forward gravity adjustment
+from 15030453 then 15030456. The ascent branch uses 15030458 then
+15030459. Level walking retains the original seed 66 weights.
+
+For both pinned actors run release `sally-eval RIG --policy trained --weights FILE`
+at the validation revision. With deterministic seed 0, [the four flat
+tasks](evals.md) gave identical episode reports in the post-4ea38fd
+regime. Stand scored 1, left and right walks reached 62.89 and 62.17 mm/s,
+and righting scored 0. Neither actor can right itself in that test.

@@ -140,12 +140,7 @@ pub(super) fn drive(world: &mut World) {
         let servos = body.servos.get_or_insert_with(|| {
             Servos::attach(world, skeleton, &body.bones).expect("validated joints")
         });
-        let mut obs = servos.observe(world, skeleton, Task::WalkLeft, body.tick, body.left);
-        let p = obs.bones.first().expect("carapace").pose.translation;
-        let ground = world.resource::<Terrain>().height(p.x, p.z);
-        for b in &mut obs.bones {
-            b.pose.translation.y -= ground;
-        }
+        let obs = servos.observe(world, skeleton, Task::WalkLeft, body.tick, body.left);
         let mut action = vec![0.; obs.hinges.len()];
         driver.act(&obs, &mut action);
         servos.drive(world, skeleton, &action);

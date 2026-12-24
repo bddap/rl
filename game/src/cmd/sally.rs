@@ -5,7 +5,7 @@ use crab_world::{assets::bevy_asset_path, policy::Driver, sally::Skeleton};
 use sha2::{Digest, Sha256};
 
 const RIG: &str = "b01cb55e5da669ad10ba17c9286206c13e3e81e44ec73c6e87123204a658e052";
-const ACTOR: &str = "9c61087567adbb125517dbbb428e9b42c224562524ee150ad62747ca6f2310c8";
+const ACTOR: &str = "779ca05ee2d98c2f30b4429a837ed1fb17d712dee8ac433d9934e916ca1a772f";
 
 fn pinned(path: &Path, expected: &str) -> Result<Vec<u8>> {
     let file = path
@@ -66,7 +66,7 @@ pub(super) fn load(directory: &Path) -> Result<net::render::SallyAssets> {
 pub fn check(directory: &Path) -> Result<()> {
     let skeleton = load(directory)?.skeleton;
     println!(
-        "Sally seed 66 loaded, {} physics bones match skin joint order",
+        "Sally hill policy loaded, {} physics bones match skin joint order",
         skeleton.bones.len()
     );
     Ok(())

@@ -3,10 +3,9 @@
 The policy that drives Sally on the tasks `docs/evals.md` defines, and how it is
 found. The design starts from the body, the tasks and the cost of simulating them.
 
-**No old checkpoint.** The search starts from a policy that holds the rest pose. No
-earlier checkpoint is loaded, distilled, warm-started from or consulted, and no
-earlier architecture informs this one. Archived checkpoints stay outside every code
-path.
+The flat search starts from a policy that holds the rest pose. Hill training
+starts from the flat seed 66 result. Archived checkpoints stay outside
+both paths.
 
 ## What the design has to respect
 
@@ -37,7 +36,7 @@ See #451 for the #439 simulation timings and #440 and #442 for the gait experime
 The harness's per-tick `Observation` and its action, one command per hinge in
 [−1, 1], are the policy's interface (`docs/evals.md`).
 
-One readout, shared by all ten appendages, maps one appendage's view to that
+A readout shared by all ten appendages maps one appendage's view to that
 appendage's six commands. A right appendage's view is mirrored through the
 crab's sagittal plane first, so the readout only ever sees a left appendage, and its
 output needs no mirroring back.
@@ -66,8 +65,8 @@ forward components of an angular velocity.
 The stride is `1, a, a·sin, a·cos, b, b·sin, b·cos`. `a` is how far the walk points
 to the appendage's own side: the left component of the walk's direction in its
 mirrored view, or 0 where that is negative. `b` is how far it points to the other
-side: the same component negated, or 0. The sine and cosine are of a clock at
-2π · 1.17 Hz · t. So a leg that leads is given a centre and a swing through `a`, and
+side: the same component negated, or 0. The sine and cosine are of a stride clock at
+1.17 Hz on level ground. So a leg that leads is given a centre and a swing through `a`, and
 one that trails another centre and swing through `b`.
 
 - **Sharing.** The walking legs differ in position, not in kind, so what an appendage
@@ -75,9 +74,8 @@ one that trails another centre and swing through `b`.
   ten. Only the stride is held per kind.
 - **Mirroring.** It makes the policy exactly symmetric: what it does walking left it
   does, mirrored, walking right.
-- **The clock** is the rhythm generator at its simplest, fixed at the animal's stride
-  frequency. The feedback inputs let the policy correct the rhythm, not replace it.
-  The tick is in the observation, so the clock needs no state.
+- **The clock** is the rhythm generator at its simplest, set to the animal's routine stride
+  frequency for the flat tasks. The feedback inputs let the policy correct the rhythm, not replace it.
 - **A stride per kind and per side.** For the legs to take turns, each has to be able
   to swing at its own phase, and a leg on the side the crab walks toward pulls where
   one on the other side pushes. A weight on the clock that all appendages share
@@ -90,7 +88,7 @@ one that trails another centre and swing through `b`.
 - **Walk direction.** Each walk targets the crab's left or right at spawn.
   The view expresses that direction in the carapace frame. The stride fades
   as the crab turns away from the target.
-- **No memory.** An appendage's view holds its own joints, the carapace's motion, the
+- **Stateless readout.** An appendage's view holds its own joints, the carapace's motion, the
   servo targets and the clock, and the readout keeps nothing between ticks.
 - **The claws stay in.** The chelipeds are not used to walk, but `righting` may need
   them.
@@ -98,13 +96,13 @@ one that trails another centre and swing through `b`.
 ## Readout
 
 Each command is the tanh of a weighted sum of the appendage's view: six rows of
-66 weights, 396 numbers. Nothing in the policy is drawn at random, so each episode
+66 weights, 396 numbers per readout. Nothing in the policy is drawn at random, so each episode
 replays bit for bit as the harness requires.
 
 The first policy is all zeros: it holds the rest pose, which already stands
 (`docs/evals.md`).
 
-## Training
+## Flat training
 
 The actor is trained by direct search on the evals: a (1, λ) evolution strategy
 (Beyer & Schwefel 2002) that keeps the fittest actor it has scored, and beside it a
@@ -222,10 +220,21 @@ generation 29 righted itself and replaced it; with that generation's refinements
 walked 0.031 and 0.029 m s⁻¹, and the refinements of the thirteen generations left
 brought the walks to the table's speeds, the last of them in the final generation.
 
-## Not in it, by choice
+## Hill readouts
 
-- **Learned clock frequency.** The animal's 1.17 Hz is enough to walk at its routine
-  pace; a policy that needs another speed earns a frequency input later.
+The host and evaluator sample height and grade from the same terrain
+triangle under the carapace. The actor uses height above that surface.
+On level ground and for stand and righting it uses the seed 66 weights.
+For a walk on a slope, project the grade along the command and toward
+the crab's forward axis at spawn. If the latter has greater magnitude,
+its sign selects the front-high or back-high readout. Otherwise the sign
+along the command selects ascent or descent. The ascent readout uses
+1.70 Hz. All others use 1.17 Hz. The clock keeps its phase across changes
+and resets at the start of a walk. All readouts use the same views, joint
+limits and servo filter. See [crossing results and training seeds](hills.md).
+
+## Outside the flat search
+
 - **Observation normalization.** Fixed scales from the body's own magnitudes, so the
   weights alone are the policy.
 - **Curricula, domain randomization, demonstrations.** Each is a design decision a
@@ -237,7 +246,7 @@ brought the walks to the table's speeds, the last of them in the final generatio
 ## Install Sally for the native game
 
 Use a licensed copy of the Blender source named in [NOTICE](../NOTICE) and
-the frozen seed 66 `policy.json` from #440. The actor is the output of
+the flat seed 66 `policy.json` from #440. This input file is the output of
 `sally-train` at 4ea38fd with `--seed 66 --ticks 1250000` and the harness
 low-pass filter. Its SHA-256 is
 `9c61087567adbb125517dbbb428e9b42c224562524ee150ad62747ca6f2310c8`.
@@ -250,14 +259,18 @@ If you need to reproduce the actor, use a separate checkout of 4ea38fd.
 Set `PRIVATE_OUT` to an empty private directory. With `SALLY_BLEND` exported, run
 `bash scripts/sally/sally.sh run "$PRIVATE_OUT" 1250000 66`. Use
 `$PRIVATE_OUT/train/policy.json` as `SALLY_ACTOR` and verify the digest above.
-Return to the current checkout for installation.
+Return to the current checkout for installation. Use CPython 3.14 on Linux
+to replay the selected weight changes. Keep the seed file separate from
+the output. The installed `$SALLY_DIR/policy.json` contains the hill
+policy. The game checks its digest against the pin in [hills.md](hills.md).
 
 ```sh
 export SALLY_BLEND SALLY_ACTOR
 export SALLY_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/rl/sally"
 mkdir -p "$SALLY_DIR"
 bash scripts/sally/sally.sh rig "$SALLY_DIR/sally.glb"
-cp "$SALLY_ACTOR" "$SALLY_DIR/policy.json"
+python3 scripts/sally/hills.py "$SALLY_ACTOR" > "$SALLY_DIR/policy.new" &&
+    mv "$SALLY_DIR/policy.new" "$SALLY_DIR/policy.json"
 nix-shell --run 'cargo run --release -p game -- check-sally "$SALLY_DIR"'
 ```
 

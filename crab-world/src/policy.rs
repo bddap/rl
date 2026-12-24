@@ -12,7 +12,7 @@ use crate::sally::{Hinge, Skeleton};
 const CLOCK_HZ: f32 = 1.17;
 const RATE_SCALE: f32 = 10.0;
 const SPEED_SCALE: f32 = 0.1;
-const HEIGHT_SCALE: f32 = 0.05;
+const HEIGHT_UNIT_M: f32 = 0.05;
 const CARAPACE_INPUTS: usize = 10;
 const WALK_INPUTS: usize = 3;
 const STRIDE_INPUTS: usize = 7;
@@ -24,6 +24,17 @@ const STRIDE_INPUTS: usize = 7;
 pub struct Actor {
     pub inputs: usize,
     pub weights: Vec<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hills: Option<Box<Hills>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Hills {
+    uphill: Vec<f32>,
+    uphill_hz: f32,
+    downhill: Vec<f32>,
+    front_high: Vec<f32>,
+    back_high: Vec<f32>,
 }
 
 impl Actor {
@@ -31,28 +42,64 @@ impl Actor {
     pub fn new(anatomy: &Anatomy) -> Self {
         Self {
             inputs: anatomy.view_size(),
+            hills: None,
             weights: vec![0.0; anatomy.view_size() * anatomy.appendage_hinges()],
         }
     }
 
     fn check(&self, anatomy: &Anatomy) -> Result<(), String> {
         let (want_in, want_out) = (anatomy.view_size(), anatomy.appendage_hinges());
-        if self.inputs != want_in || self.weights.len() != want_in * want_out {
-            return Err(format!(
-                "the policy holds {} weights over {} inputs; this rig needs {want_out} targets over {want_in}",
-                self.weights.len(),
-                self.inputs
-            ));
+        if let Some(h) = &self.hills
+            && !(h.uphill_hz > 0. && h.uphill_hz < 0.5 / PHYSICS_DT)
+        {
+            return Err(
+                "uphill stride rate must be positive and below half the sample rate".into(),
+            );
+        }
+        let extra = self
+            .hills
+            .iter()
+            .flat_map(|h| [&h.uphill, &h.downhill, &h.front_high, &h.back_high]);
+        for weights in std::iter::once(&self.weights).chain(extra) {
+            if self.inputs != want_in || weights.len() != want_in * want_out {
+                return Err(format!(
+                    "the policy holds {} weights over {} inputs; this rig needs {want_out} targets over {want_in}",
+                    weights.len(),
+                    self.inputs
+                ));
+            }
         }
         Ok(())
     }
 
-    fn targets<'a>(&'a self, view: &'a [f32]) -> impl Iterator<Item = f32> + 'a {
-        assert_eq!(view.len(), self.inputs, "view size");
-        self.weights
-            .chunks_exact(self.inputs)
-            .map(move |row| row.iter().zip(view).map(|(w, x)| w * x).sum::<f32>().tanh())
+    fn readout(&self, obs: &Observation) -> (&[f32], f32) {
+        let Some(h) = &self.hills else {
+            return (&self.weights, CLOCK_HZ);
+        };
+        if obs.grade == Vec2::ZERO || obs.task.walk_sign() == 0. {
+            return (&self.weights, CLOCK_HZ);
+        }
+        let left = obs.spawn_left.xz();
+        let along = obs.grade.dot(left) * obs.task.walk_sign();
+        let across = obs.grade.dot(left.perp());
+        if across.abs() > along.abs() {
+            if across > 0. {
+                (&h.front_high, CLOCK_HZ)
+            } else {
+                (&h.back_high, CLOCK_HZ)
+            }
+        } else if along > 0. {
+            (&h.uphill, h.uphill_hz)
+        } else {
+            (&h.downhill, CLOCK_HZ)
+        }
     }
+}
+
+fn targets<'a>(weights: &'a [f32], view: &'a [f32]) -> impl Iterator<Item = f32> + 'a {
+    weights
+        .chunks_exact(view.len())
+        .map(move |row| row.iter().zip(view).map(|(w, x)| w * x).sum::<f32>().tanh())
 }
 
 /// One appendage: its hinges, proximal first, as indices into the per-hinge vectors.
@@ -203,20 +250,15 @@ impl Anatomy {
         self.local(obs, obs.task.walk_sign() * obs.spawn_left)
     }
 
-    fn clock(obs: &Observation) -> [f32; 2] {
-        let phase = std::f32::consts::TAU * CLOCK_HZ * obs.tick as f32 * PHYSICS_DT;
-        [phase.sin(), phase.cos()]
-    }
-
     fn height(obs: &Observation) -> f32 {
-        obs.bones[0].pose.translation.y / HEIGHT_SCALE
+        let carapace = obs.bones.first().expect("carapace");
+        (carapace.pose.translation.y - obs.ground_height) / HEIGHT_UNIT_M
     }
 
-    fn views(&self, obs: &Observation) -> Vec<f32> {
+    fn views(&self, obs: &Observation, clock: [f32; 2]) -> Vec<f32> {
         let (unit, rate) = self.joints(obs);
         let [gravity, vel, angvel] = self.carapace(obs);
         let walk = self.walk(obs);
-        let clock = Self::clock(obs);
         let mut out = Vec::with_capacity(self.appendages.len() * self.view_size());
         for a in &self.appendages {
             let (vector, pseudo) = if a.mirrored {
@@ -269,28 +311,61 @@ fn stride(side: f32, [sin, cos]: [f32; 2]) -> [f32; STRIDE_INPUTS] {
     ]
 }
 
+#[derive(Clone, Default)]
+struct StrideClock {
+    hz: f32,
+    since: usize,
+    phase: f32,
+}
+
+impl StrideClock {
+    fn sample(&mut self, tick: usize, hz: f32) -> [f32; 2] {
+        use std::f32::consts::TAU;
+        if tick == 0 || self.hz == 0. {
+            *self = Self {
+                hz,
+                ..Self::default()
+            };
+        }
+        let phase = self.phase + TAU * self.hz * (tick - self.since) as f32 * PHYSICS_DT;
+        if hz != self.hz {
+            // A change of grade changes cadence without restarting the stride.
+            self.phase = phase.rem_euclid(TAU);
+            self.since = tick;
+            self.hz = hz;
+        }
+        [phase.sin(), phase.cos()]
+    }
+}
+
 /// An [`Actor`] driving a rig.
 #[derive(Clone)]
 pub struct Driver {
     anatomy: Anatomy,
     actor: Actor,
+    clock: StrideClock,
 }
 
 impl Driver {
     pub fn new(skeleton: &Skeleton, actor: Actor) -> Result<Self, String> {
         let anatomy = Anatomy::new(skeleton)?;
         actor.check(&anatomy)?;
-        Ok(Self { anatomy, actor })
+        Ok(Self {
+            anatomy,
+            actor,
+            clock: StrideClock::default(),
+        })
     }
 }
 
 impl Policy for Driver {
     fn act(&mut self, obs: &Observation, action: &mut [f32]) {
+        let (weights, hz) = self.actor.readout(obs);
         let targets: Vec<f32> = self
             .anatomy
-            .views(obs)
+            .views(obs, self.clock.sample(obs.tick, hz))
             .chunks_exact(self.actor.inputs)
-            .flat_map(|view| self.actor.targets(view))
+            .flat_map(|view| targets(weights, view))
             .collect();
         self.anatomy.reorder(&targets, action);
     }
@@ -301,6 +376,10 @@ mod tests {
     use super::*;
     use crate::eval::{Env, Task};
     use crate::sally::test_rig::biped;
+
+    fn clock(obs: &Observation) -> [f32; 2] {
+        StrideClock::default().sample(obs.tick, CLOCK_HZ)
+    }
 
     /// The biped's left (`.L`) and right (`.R`) appendage indices.
     fn sides(anatomy: &Anatomy) -> (usize, usize) {
@@ -368,7 +447,10 @@ mod tests {
         let anatomy = Anatomy::new(&skeleton).unwrap();
         let obs = uneven(&skeleton);
         let mirrored = mirror(&obs, &skeleton);
-        let (a, b) = (anatomy.views(&obs), anatomy.views(&mirrored));
+        let (a, b) = (
+            anatomy.views(&obs, clock(&obs)),
+            anatomy.views(&mirrored, clock(&mirrored)),
+        );
         let n = anatomy.view_size();
         let view = |v: &[f32], k: usize| v[k * n..(k + 1) * n].to_vec();
         let (left, right) = sides(&anatomy);
@@ -395,7 +477,7 @@ mod tests {
         obs.bones[0].pose.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
         obs.bones[0].linvel = Vec3::new(0.0, 0.0, -SPEED_SCALE);
         let (left, _) = sides(&anatomy);
-        let view = &anatomy.views(&obs)[left * anatomy.view_size()..];
+        let view = &anatomy.views(&obs, clock(&obs))[left * anatomy.view_size()..];
         let n = anatomy.appendage_hinges();
         let gravity = &view[3 * n..3 * n + 3];
         let velocity = &view[3 * n + 3..3 * n + 6];
@@ -422,7 +504,7 @@ mod tests {
         let mut env = Env::new(&skeleton, Task::Stand).unwrap();
         env.step(&[0.1, 0.2, 0.3, 0.4]);
         let obs = env.observe();
-        let views = anatomy.views(&obs);
+        let views = anatomy.views(&obs, clock(&obs));
         let n = anatomy.appendage_hinges();
         for (k, a) in anatomy.appendages.iter().enumerate() {
             let at = k * anatomy.view_size() + 2 * n;
@@ -441,7 +523,7 @@ mod tests {
             let mut obs = Env::new(&skeleton, task).unwrap().observe();
             obs.bones[0].pose.rotation = Quat::from_rotation_y(yaw) * obs.bones[0].pose.rotation;
             let at = side * anatomy.view_size() + 3 * n + CARAPACE_INPUTS;
-            anatomy.views(&obs)[at..at + WALK_INPUTS].to_vec()
+            anatomy.views(&obs, clock(&obs))[at..at + WALK_INPUTS].to_vec()
         };
         let near = |got: Vec<f32>, want: [f32; 3]| {
             assert!(
@@ -482,9 +564,9 @@ mod tests {
             let mut obs = Env::new(&skeleton, task).unwrap().observe();
             obs.tick = 9;
             let end = (side + 1) * anatomy.view_size();
-            let views = anatomy.views(&obs);
+            let views = anatomy.views(&obs, clock(&obs));
             let kinds = anatomy.kinds * STRIDE_INPUTS;
-            (views[end - kinds..end].to_vec(), Anatomy::clock(&obs))
+            (views[end - kinds..end].to_vec(), clock(&obs))
         };
         let (leads, [s, c]) = strides(&anatomy, Task::WalkLeft, left);
         let trails = [1.0, 0.0, 0.0, 0.0, 1.0, s, c];
@@ -511,7 +593,7 @@ mod tests {
         let mut obs = Env::new(&skeleton, Task::WalkLeft).unwrap().observe();
         let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_3);
         obs.bones[0].pose.rotation = turn * obs.bones[0].pose.rotation;
-        let views = anatomy.views(&obs);
+        let views = anatomy.views(&obs, clock(&obs));
         let stride = |side: usize| {
             &views[(side + 1) * anatomy.view_size() - STRIDE_INPUTS..][..STRIDE_INPUTS]
         };
@@ -529,9 +611,9 @@ mod tests {
     #[test]
     fn the_clock_turns_once_a_stride() {
         let mut obs = Env::new(&biped(), Task::Stand).unwrap().observe();
-        assert_eq!(Anatomy::clock(&obs), [0.0, 1.0]);
+        assert_eq!(clock(&obs), [0.0, 1.0]);
         obs.tick = (0.25 / (CLOCK_HZ * PHYSICS_DT)).round() as usize;
-        let [sin, cos] = Anatomy::clock(&obs);
+        let [sin, cos] = clock(&obs);
         assert!(sin > 0.99 && cos.abs() < 0.1, "{sin} {cos}");
     }
 
@@ -553,7 +635,7 @@ mod tests {
             let mut obs = uneven(&skeleton);
             obs.task = task;
             let walks = task.walk_sign() != 0.0;
-            for view in anatomy.views(&obs).chunks_exact(strides.len()) {
+            for view in anatomy.views(&obs, clock(&obs)).chunks_exact(strides.len()) {
                 for (i, (&x, &stride)) in view.iter().zip(&strides).enumerate() {
                     assert!(walks || !stride || x == 0.0, "{task:?}: input {i} is {x}");
                     seen[i] |= walks && stride && x != 0.0;
@@ -575,12 +657,12 @@ mod tests {
         let mut driver = Driver::new(&skeleton, actor.clone()).unwrap();
         let mut action = [0.0; 4];
         driver.act(&obs, &mut action);
-        for (a, view) in anatomy
-            .appendages
-            .iter()
-            .zip(anatomy.views(&obs).chunks_exact(anatomy.view_size()))
-        {
-            for (&h, target) in a.hinges.iter().zip(actor.targets(view)) {
+        for (a, view) in anatomy.appendages.iter().zip(
+            anatomy
+                .views(&obs, clock(&obs))
+                .chunks_exact(anatomy.view_size()),
+        ) {
+            for (&h, target) in a.hinges.iter().zip(targets(&actor.weights, view)) {
                 assert_eq!(action[h], target);
             }
         }
@@ -649,12 +731,100 @@ mod tests {
     }
 
     #[test]
+    fn the_same_grade_changes_gait_with_heading_and_command() {
+        let skeleton = biped();
+        let mut actor = Actor::new(&Anatomy::new(&skeleton).unwrap());
+        actor.weights.fill(-0.1);
+        let n = actor.weights.len();
+        actor.hills = Some(Box::new(Hills {
+            uphill: vec![0.1; n],
+            uphill_hz: CLOCK_HZ,
+            downhill: vec![0.2; n],
+            front_high: vec![0.3; n],
+            back_high: vec![0.4; n],
+        }));
+        let mut driver = Driver::new(&skeleton, actor.clone()).unwrap();
+        let mut obs = uneven(&skeleton);
+        for (task, left, grade, weight) in [
+            (Task::WalkLeft, Vec3::X, Vec2::ZERO, -0.1),
+            (Task::WalkLeft, Vec3::X, Vec2::X, 0.1),
+            (Task::WalkRight, Vec3::X, Vec2::X, 0.2),
+            (Task::WalkLeft, Vec3::NEG_X, Vec2::X, 0.2),
+            (Task::WalkLeft, Vec3::NEG_Z, Vec2::X, 0.3),
+            (Task::WalkLeft, Vec3::Z, Vec2::X, 0.4),
+            (Task::Stand, Vec3::X, Vec2::X, -0.1),
+            (Task::Righting, Vec3::X, Vec2::X, -0.1),
+            (Task::WalkLeft, Vec3::X, Vec2::Y / 30., 0.3),
+        ] {
+            obs.grade = grade;
+            obs.spawn_left = left;
+            obs.task = task;
+            let mut expected = Actor::new(&driver.anatomy);
+            expected.weights.fill(weight);
+            let mut want = [0.; 4];
+            Driver::new(&skeleton, expected)
+                .unwrap()
+                .act(&obs, &mut want);
+            let mut got = [0.; 4];
+            driver.act(&obs, &mut got);
+            assert_eq!(got, want);
+        }
+        actor.hills.as_mut().unwrap().back_high.pop();
+        assert!(Driver::new(&skeleton, actor).is_err());
+    }
+
+    #[test]
+    fn a_bank_changes_cadence_without_a_phase_jump_and_retry_starts_at_zero() {
+        let mut clock = StrideClock::default();
+        clock.sample(0, CLOCK_HZ);
+        let level = clock.sample(64, CLOCK_HZ);
+        assert_eq!(clock.sample(64, 1.7), level);
+        let angle = std::f32::consts::TAU * (CLOCK_HZ + 1.7 * PHYSICS_DT);
+        let [sin, cos] = clock.sample(65, 1.7);
+        assert!((sin - angle.sin()).abs() < 1e-6 && (cos - angle.cos()).abs() < 1e-6);
+        assert_eq!(clock.sample(0, CLOCK_HZ), [0., 1.]);
+    }
+
+    #[test]
+    fn terrain_observation_drives_the_uphill_stride_at_the_trained_rate() {
+        use crate::{eval::Servos, headless::headless_world, terrain::TerrainGrid};
+        let s = biped();
+        let grid = TerrainGrid::gcr();
+        let mut app = headless_world(grid.clone());
+        let at = Transform::from_translation(grid.place(Vec2::new(-1035., -1710.), 0.1));
+        let bones = s.spawn(&mut app.world_mut().commands(), at);
+        Servos::wake(&mut app.world_mut().commands(), &bones);
+        app.world_mut().flush();
+        app.update();
+        app.update();
+        let servos = Servos::attach(app.world_mut(), &s, &bones).unwrap();
+        let obs = servos.observe(app.world(), &s, Task::WalkLeft, 8, Vec3::X);
+        assert!((obs.grade - Vec2::X / 30.).length() < 1e-6);
+        assert_eq!(obs.ground_height, -774.);
+        assert!((2.0..3.0).contains(&Anatomy::height(&obs)));
+        let mut actor = Actor::new(&Anatomy::new(&s).unwrap());
+        let mut uphill = actor.weights.clone();
+        uphill[actor.inputs - STRIDE_INPUTS + 2] = 1.;
+        actor.hills = Some(Box::new(Hills {
+            uphill,
+            uphill_hz: 2.,
+            downhill: actor.weights.clone(),
+            front_high: actor.weights.clone(),
+            back_high: actor.weights.clone(),
+        }));
+        let mut action = [0.; 4];
+        Driver::new(&s, actor).unwrap().act(&obs, &mut action);
+        assert!((action[0] - 1f32.tanh()).abs() < 1e-5, "{action:?}");
+    }
+
+    #[test]
     fn a_target_is_tanh_of_its_row_s_weighted_view() {
         let actor = Actor {
             inputs: 2,
+            hills: None,
             weights: vec![1.0, 0.5, -2.0, 0.25],
         };
-        let got: Vec<f32> = actor.targets(&[0.3, -0.2]).collect();
+        let got: Vec<f32> = targets(&actor.weights, &[0.3, -0.2]).collect();
         let want = [(0.3f32 - 0.1).tanh(), (-0.6f32 - 0.05).tanh()];
         assert!(
             got.len() == 2 && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6),
