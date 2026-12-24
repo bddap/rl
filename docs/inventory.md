@@ -130,7 +130,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Offline terrain bake | `scripts/terrain-bake`, committed artifact parse and datum test | Keep seeded offline generation so a level ships without a model server. |
 | Heightfield and mesh | `TerrainGrid::gcr`, triangle sampler and banded mesh tests | Keep one grid for drawing, walking and contact so a visible landing site has physical meaning. |
 | Boundary | `Player::move_on_tile`, seed 268 sprint and a craft exit at each edge | Keep walkers on the finite terrain. Stop outward motion at the rim while preserving motion along it. |
-| Small-body contact | `TerrainGrid::flat`, resting carapace test on fine cells, #445 | Rework in **Verify contacts** if probes fail because fine-cell success cannot certify the 30 m bake or 256 m fixtures. |
+| Small-body contact | Resting carapace and craft probes, #445 | Check depth and normal on game cells and seams because a flat fixture alone cannot certify the 30 m bake. |
 | Local render origin | `sync_ground_anchor`, anchor and uniform eye-path tests | Keep origin rebasing so distant spawns retain small movements. |
 | Ground shading | `ground.wesl` and `ground_detail.wesl`, Solo and no-UV test | Keep biome tint, grain and relief as speed and slope cues. |
 | Grass and stones | `ScatterPlugin`, deterministic chunk, surface placement and altitude tests | Keep near-ground detail that fades before it costs a pilot distant visibility. |
@@ -185,9 +185,9 @@ live cross-play remain unverified.
 
 **Rig** — run `bash scripts/sally/sally.sh export base.glb` and
 `bash scripts/sally/sally.sh rig rig.glb` with licensed input and local outputs
-outside the asset tree. Export verification matched triangle winding. In a separate probe, the
-61-bone rig finished a 10 mm drop and a servo trial at two substeps per tick.
-Both ran for 128 ticks with finite poses and zero worst limit excess.
+outside the asset tree. Export verification matched triangle winding. The 61-bone rig dropped
+10 mm onto a flat game cell and its diagonal. Both four-second trials had
+zero joint excess beyond the 0.035 rad allowance.
 Respect [NOTICE](../NOTICE) for all mesh derivatives.
 Tests below used fixtures. No training run or slope verdict is implied.
 
@@ -198,12 +198,12 @@ Tests below used fixtures. No training run or slope verdict is implied.
 | Art and pose inspection | `render.py`, `compare.py`, `pose.py`, Tree and Rig entry points | Keep local mesh, hull and source comparisons to diagnose misalignment without shipping the mesh. |
 | Headless simulation | `headless_world`, parallel scoring and exact replay tests | Keep graphics-free fixture runs for repeatable iteration. |
 | Drop and contact solver | `sally-drop`, Rig, #439 and [timings](iteration.md) | Keep the passive drop to check joint limits independently of the controller. |
-| Live physics configuration | `WorldPhysicsPlugin` gives Rig and Pair two substeps, friction during penetration correction and 240 Hz contacts | Keep one configuration so both schedules apply the same contact law and joint solver. |
+| Live physics configuration | `WorldPhysicsPlugin` gives Rig and Pair three substeps, friction during penetration correction and 240 Hz contacts | Keep one configuration so both schedules apply the same contact law and joint solver. |
 | Servo command filter | `eval::Env::step`, once-per-tick clamp and driver readout tests | Keep the single post-4ea38fd filter for matched controls across policies. |
 | Actor | `policy::Driver`, mirrored view, stride clock and incompatible rig tests | Keep shared appendage control because a task change need not duplicate the rig. |
 | Stand and righting | `sally-eval`, last-six-seconds and overturned tests | Keep both tasks to detect a faster actor that cannot recover or remain upright. |
 | Left and right walks | `Task::WalkLeft` and `WalkRight`, named-side and turning tests | Keep signed body-relative progress so drift cannot pass for walking. |
-| Terrain transfer | `sally::arena`, fine flat fixture versus `TerrainGrid::gcr`, #449 | Rework in **Measure hills** because flat scores cannot establish uphill or cross-slope reach. |
+| Terrain transfer | `sally::arena`, flat fixture versus `TerrainGrid::gcr`, #449 | Rework in **Measure hills** because flat scores cannot establish uphill or cross-slope reach. |
 | Baselines and recording | `sally-eval --record`, zero, random and trained branches, exact episode replay test | Keep matched commands and recorded bone poses to isolate controller effects. |
 | Direct search | `sally-train`, parent selection and stride refinement tests | Keep a reproducible search if **Train if needed** finds a real crossing failure. |
 | Resume | `Trainer::replay`, log continuation and refusal tests | Keep reconstruction from verified scores to avoid losing completed generations. |

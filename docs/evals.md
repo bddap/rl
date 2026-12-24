@@ -53,7 +53,7 @@ commands the servos and nothing else.
   every hinge angle and filtered target, the tick, the task, and the horizontal
   direction the crab's left side faced at spawn.
 - **World.** Flat ground, gravity 9.81 m s⁻², 64 ticks per simulated second.
-  Each tick has two physics substeps. Each substep builds the multibody mass
+  Each tick has three physics substeps. Each substep builds the multibody mass
   matrix once and reuses it for 12 projected Gauss–Seidel passes. The hinges have
   passive damping of 0.0001 N·m·s/rad to keep the light links within their stops.
   The floating base has no damping.
@@ -61,10 +61,11 @@ commands the servos and nothing else.
   while the solver pushes it out of the ground. They spring at 240 Hz, so a foot a
   servo presses down stays on the floor. At rapier's defaults a crab holding its rest
   pose crept 4 cm in 9 s, and a trained policy's feet sank up to 9 mm. The crab spawns
-  with its lowest point 10 mm above the ground. The ground is a heightfield in 1 m
-  cells: on one 100 m cell, parry read a carapace on the ground tens of metres deep
-  along a sideways normal, and the push-out flipped an overturned crab with no work
-  from its servos. Bodies never sleep, so a still crab still answers its servos.
+  with its lowest point 10 mm above the ground. The flat fixture uses one 100 m cell.
+  Wherever the cells under a hull share a plane, the solver projects hull vertices
+  onto it in cell coordinates and predicts contact up to 1.5 mm away.
+  At a crease or tile edge it clips contacts to the
+  terrain triangles. Bodies never sleep, so a still crab still answers its servos.
   Nothing is random but the policy, so an episode replays bit for bit. An episode
   whose physics goes non-finite ends and scores 0.
 
@@ -116,14 +117,14 @@ Compare policies on the same rig with the same solver settings and shared
 servo filter (#443). Changing the substep count changes scores even at the
 same tick rate. Re-score the controls alongside each candidate.
 
-Scored on the rig from the purchased mesh. Random is the mean over seeds 0 to 7, with
-the range across seeds.
+The three-substep simulation above uses the rig from the purchased mesh.
+Zero uses seed 0. Random gives the mean and range over seeds 0 to 7.
 
 | task | zero | random |
 |---|---|---|
-| `stand` | 1.0 | 0.872 (0 to 1) |
-| `walk_left` | −1.56 × 10⁻⁷ m s⁻¹ | −0.00185 m s⁻¹ (−0.01282 to 0.00579) |
-| `walk_right` | 1.56 × 10⁻⁷ m s⁻¹ | 0.00185 m s⁻¹ (−0.00579 to 0.01282) |
+| `stand` | 1.0 | 0.870 (0 to 1) |
+| `walk_left` | 1.93 × 10⁻⁶ m s⁻¹ | 0.000730 m s⁻¹ (−0.00571 to 0.00669) |
+| `walk_right` | −1.93 × 10⁻⁶ m s⁻¹ | −0.000730 m s⁻¹ (−0.00669 to 0.00571) |
 | `righting` | 0 | 0 (0 to 0) |
 
 Holding the bought posture stands, with the carapace origin at 27 mm against the

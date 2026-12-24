@@ -36,11 +36,10 @@ const MAGIC: &[u8; 8] = b"RLTERR01";
 /// comparable to contact tolerances.
 /// 256 m keeps near-origin triangle vertices small at 129² points for the largest
 /// fixtures, instead of megabytes of zeros per world.
-/// On 2×2 flat cells, sweeping the 52 mm carapace across the diagonal at
+/// With triangle contacts on 2×2 flat cells, sweeping the 52 mm carapace across the diagonal at
 /// (pitch/2, pitch/2) for integer pitches from 1 to 32 m first lost the normal
 /// at 12 m (231:1, dot 0.595) and exceeded 1 mm depth at 32 m (615:1,
-/// 2.84 m). Failures depend on shape and placement (13 m passed). Use
-/// [`TerrainGrid::flat_with_cell_max`] for small convex hulls.
+/// 2.84 m). Failures depend on shape and placement (13 m passed).
 const FLAT_CELL_MAX_M: f32 = 256.0;
 
 /// The `.terrain` metadata fields the runtime consumes; the rest of the header
@@ -126,12 +125,7 @@ impl TerrainGrid {
     /// terrain path instead of a bespoke slab or halfspace — for worlds whose expected
     /// geometry is hand-computed on a plane.
     pub fn flat(half_extent: f32) -> Self {
-        Self::flat_with_cell_max(half_extent, FLAT_CELL_MAX_M)
-    }
-
-    /// Flat ground over ±`half_extent` in square cells no wider than `cell_max`.
-    pub fn flat_with_cell_max(half_extent: f32, cell_max: f32) -> Self {
-        let cells = ((half_extent * 2.0) / cell_max).ceil().max(1.0) as usize;
+        let cells = ((half_extent * 2.0) / FLAT_CELL_MAX_M).ceil().max(1.0) as usize;
         let n = cells + 1;
         Self {
             rows: n,
@@ -441,23 +435,30 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn probe_contacts(
-        grid: &TerrainGrid,
+        grid: Arc<TerrainGrid>,
         expected_pitch: f32,
         body: &Collider,
         normal: Vec3,
         centres: &[Vec2],
     ) {
+        use bevy_rapier3d::prelude::RapierContextSimulation;
         use bevy_rapier3d::rapier::math::Pose;
-        use bevy_rapier3d::rapier::parry::query::{
-            ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher,
-        };
         use std::f32::consts::TAU;
 
         assert_eq!(
             grid.cell, expected_pitch,
             "probe sites depend on cell pitch"
         );
-        let ground = grid.collider();
+        let mut app = crate::headless::headless_world(grid.clone());
+        app.update();
+        let world = app.world_mut();
+        let mut colliders = world.query::<&Collider>();
+        let dispatcher = world
+            .query::<&RapierContextSimulation>()
+            .single(world)
+            .unwrap()
+            .query_dispatcher();
+        let ground = colliders.single(world).unwrap();
         let support = body.raw.as_support_map().unwrap();
         let (sunk, prediction) = (5e-4, 2e-3);
         for &centre in centres {
@@ -472,8 +473,8 @@ pub(crate) mod tests {
                     for along in -4..4 {
                         let xz = centre + along as f32 * Vec2::new(0.01, -0.007);
                         let at = Pose::from_parts(grid.place(xz, 0.0) - low - normal * sunk, rot);
-                        let mut manifolds: Vec<ContactManifold<(), ()>> = vec![];
-                        DefaultQueryDispatcher
+                        let mut manifolds = vec![];
+                        dispatcher
                             .contact_manifolds(
                                 &at,
                                 &*ground.raw,
@@ -524,7 +525,7 @@ pub(crate) mod tests {
         let body = crate::vehicle::vehicle_collider();
         for extent in [512.0, 16_384.0] {
             probe_contacts(
-                &TerrainGrid::flat(extent),
+                Arc::new(TerrainGrid::flat(extent)),
                 256.0,
                 &body,
                 Vec3::Y,
@@ -536,12 +537,14 @@ pub(crate) mod tests {
                 ],
             );
         }
-        // Three coplanar triangles rise 6 m per cell along both axes. The
-        // interior, diagonal and shared cell edge thus have one exact normal.
+        probe_slope(&body);
+    }
+
+    pub(crate) fn probe_slope(body: &Collider) {
         probe_contacts(
-            &TerrainGrid::gcr(),
+            TerrainGrid::gcr(),
             30.0,
-            &body,
+            body,
             Vec3::new(-6., 30., -6.).normalize(),
             &[
                 Vec2::new(82., -908.),

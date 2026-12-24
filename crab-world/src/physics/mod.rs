@@ -1,3 +1,4 @@
+pub(crate) mod contacts;
 pub mod world;
 
 #[cfg(feature = "render")]

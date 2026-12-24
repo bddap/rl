@@ -70,7 +70,7 @@ mod tests {
         pump_fixed_step(world);
 
         assert!(
-            matches!(world.resource::<TimestepMode>(), TimestepMode::Fixed { dt, substeps: 2 } if *dt == PHYSICS_DT)
+            matches!(world.resource::<TimestepMode>(), TimestepMode::Fixed { dt, substeps: 3 } if *dt == PHYSICS_DT)
         );
         let params = &world
             .query::<&RapierContextSimulation>()

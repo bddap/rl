@@ -16,13 +16,9 @@ use crate::terrain::TerrainGrid;
 /// Crab parts never collide with each other; only the world.
 pub const CRAB_GROUP: Group = Group::GROUP_2;
 
-pub const SUBSTEPS: usize = 2;
+pub const SUBSTEPS: usize = 3;
 
 const GROUND_HALF_EXTENT_M: f32 = 50.0;
-
-/// Coarser triangles can give the carapace a sideways impulse at rest
-/// (see the pitch sweep beside FLAT_CELL_MAX_M in terrain.rs).
-const GROUND_CELL_M: f32 = 1.0;
 
 /// Contact spring rate, Hz: at rapier's 30 (60 against the ground) a servo pressing a
 /// foot down sank it up to 9 mm, deeper than the foot is thick.
@@ -37,6 +33,7 @@ pub struct SallyBone;
 /// pose crept 4 cm in 9 s.
 pub(crate) fn configure_solver(mut contexts: Query<&mut RapierContextSimulation>) {
     for mut context in &mut contexts {
+        context.set_query_dispatcher(crate::physics::contacts::TerrainContacts);
         let params = &mut context.integration_parameters;
         // Each solver iteration rebuilds the whole multibody mass matrix. PGS passes reuse it.
         params.num_solver_iterations = 1;
@@ -179,7 +176,7 @@ fn json_chunk(glb: &[u8]) -> Result<&[u8], String> {
 }
 
 fn arena() -> TerrainGrid {
-    TerrainGrid::flat_with_cell_max(GROUND_HALF_EXTENT_M, GROUND_CELL_M)
+    TerrainGrid::flat(GROUND_HALF_EXTENT_M)
 }
 
 impl Skeleton {
@@ -428,12 +425,20 @@ mod tests {
         let carapace = Collider::convex_hull(&hull).unwrap();
         use crate::terrain::tests::probe_contacts;
         probe_contacts(
-            &arena(),
-            1.0,
+            Arc::new(arena()),
+            100.0,
             &carapace,
             Vec3::Y,
-            &[Vec2::ZERO, Vec2::new(0.25, 0.3), Vec2::splat(0.5)],
+            &[Vec2::ZERO, Vec2::new(0.25, 0.3)],
         );
+        probe_contacts(
+            TerrainGrid::gcr(),
+            30.0,
+            &carapace,
+            Vec3::Y,
+            &[Vec2::new(-2768., -1868.), Vec2::new(-2760., -1860.)],
+        );
+        crate::terrain::tests::probe_slope(&carapace);
     }
 
     #[test]
@@ -524,7 +529,13 @@ mod tests {
         let (mut app, entities) = skeleton.world(Transform::from_xyz(0.0, lift, 0.0));
         for _ in 0..ticks {
             app.update();
-            assert_eq!(skeleton.limit_excess(&poses(&app, &entities)), 0.0);
+            let poses = poses(&app, &entities);
+            assert!(
+                poses
+                    .iter()
+                    .all(|p| p.rotation.is_finite() && p.translation.is_finite())
+            );
+            assert_eq!(skeleton.limit_excess(&poses), 0.0);
         }
         (app, entities)
     }
@@ -588,7 +599,8 @@ mod tests {
     #[test]
     fn a_dropped_crab_keeps_its_hinges_in_range() {
         let skeleton = Skeleton::from_glb(&glb(Some([-30.0, 10.0]))).unwrap();
-        let (app, entities) = settle(&skeleton, 0.05, 192);
+        let ticks = 4 * crate::physics::PHYSICS_HZ as usize;
+        let (app, entities) = settle(&skeleton, 0.05, 1 + ticks);
         let poses = poses(&app, &entities);
         let at_a_stop = skeleton
             .hinge_angles(&poses)
