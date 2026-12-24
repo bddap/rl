@@ -87,10 +87,9 @@ one that trails another centre and swing through `b`.
   stride above it fits both with 1.00. With nowhere to walk, on `stand` and
   `righting`, the stride is its constant alone and the crab is driven by its posture
   and its feedback.
-- **The walk as a direction.** The walks count sideways travel toward the side that
-  faced left at spawn (`docs/evals.md`), and a walking crab turns. The view carries
-  that direction as the carapace sees it, so the policy can tell where its travel
-  counts once it has turned, and the stride fades as the crab turns away from it.
+- **Walk direction.** Each walk targets the crab's left or right at spawn.
+  The view expresses that direction in the carapace frame. The stride fades
+  as the crab turns away from the target.
 - **No memory.** An appendage's view holds its own joints, the carapace's motion, the
   servo targets and the clock, and the readout keeps nothing between ticks.
 - **The claws stay in.** The chelipeds are not used to walk, but `righting` may need

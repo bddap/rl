@@ -16,8 +16,8 @@ pub const PHYSICS_DT: f32 = 1.0 / PHYSICS_HZ as f32;
 
 pub const PHYSICS_GRAVITY: Vect = Vect::new(0.0, -9.81, 0.0);
 
-/// At `c = m·Hz` one explicit tick of brake force `F = −c·v` cancels the body's
-/// momentum; past it the brake overshoots zero and grows geometrically each step.
+/// One explicit tick of drag multiplies velocity by `1 − c / (mass · Hz)`.
+/// This is the largest coefficient that keeps the direction from reversing.
 pub const fn brake_coeff_max(mass: f32) -> f32 {
     mass * PHYSICS_HZ as f32
 }

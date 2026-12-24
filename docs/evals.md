@@ -69,21 +69,20 @@ commands the servos and nothing else.
   Nothing is random but the policy, so an episode replays bit for bit. An episode
   whose physics goes non-finite ends and scores 0.
 
-**Supported** is the state every task measures through: the carapace is tilted less
-than 45° from its rest attitude, which admits the 30° walking roll, and the carapace's
-own hull is at least 2 mm above the ground, so its weight is on the legs. 2 mm clears
-the fraction of a millimetre rapier's contacts let a resting hull sink.
+A tick counts as **supported** when the carapace tilts less than 45° from rest
+and its lowest hull vertex clears the ground by more than 2 mm.
 
 ## Tasks
 
 | task | start | length | metric | why it measures the behaviour |
 |---|---|---|---|---|
 | `stand` | upright | 8 s | fraction of ticks supported over the last 6 s | Carrying the body is the precondition of every gait. The first 2 s let the drop settle. |
-| `walk_left`, `walk_right` | upright | 10 s each | net sideways carapace travel toward the side that faced left (right) at spawn, summed over supported ticks only, over 10 s, in m s⁻¹. A tick's sideways travel is its displacement along the carapace's own left–right axis as it points that tick, counted by that axis's component along the spawn direction | Sideways walking is how the animal travels. Counting only supported ticks scores walking, not sliding on the belly or tumbling. Counting only travel along the crab's own side scores walking sideways: a metric that counts any travel toward the side pays 0.20 m s⁻¹ to a crab that turns its back on it and drives itself backward, which is not a walk. The mirrored pair is read together: a policy that drifts one way scores the same magnitude with opposite signs. |
+| `walk_left`, `walk_right` | upright | 10 s each | net sideways carapace travel toward the side that faced left (right) at spawn, summed over supported ticks only, over 10 s, in m s⁻¹. A tick's sideways travel is its displacement along the carapace's own left–right axis as it points that tick, counted by that axis's component along the spawn direction | Sideways walking is how the animal travels. Counting only travel along the crab's own side scores walking sideways: a metric that counts any travel toward the side pays 0.20 m s⁻¹ to a crab that turns its back on it and drives itself backward, which is not a walk. The mirrored pair is read together: a policy that drifts one way scores the same magnitude with opposite signs. |
 | `righting` | overturned about the fore–aft axis | 10 s | 1 − t/10 s, where t is the start of the first 0.5 s spent supported; 0 if it never is | Recovering from an overturn decides whether the crab can keep going. Holding 0.5 s excludes passing through upright mid-tumble. |
 
 The reference for the walks is the animal's 0.097 m s⁻¹ routine pace, with 1.4 m s⁻¹
-its ceiling. `stand` and `righting` top out at 1.
+its ceiling. The earliest qualifying righting run begins at tick 1, so the
+righting score is at most 639/640.
 
 Not scored, each by choice:
 

@@ -345,8 +345,6 @@ pub mod biome {
     /// elevation, plus the scree→high-brown band where grass has thinned out —
     /// gone again under snow cover (matching where the tint paints white, so
     /// high cliffs too steep to hold snow stay rocky).
-    /// `pub` beyond the crate: the ambience bus keys its sparse mountain beds on
-    /// this, the complement of where [`tuft_weight`] grows grass.
     pub fn rocky_weight(h: f32, normal_y: f32) -> f32 {
         let steep = 1.0 - normal_y;
         let rock_face = smoothstep(ROCK_STEEP.0, ROCK_STEEP.1, steep);
