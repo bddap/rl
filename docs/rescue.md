@@ -5,8 +5,9 @@ The plane can deliver a line to the shelter winch. It cannot fit through the
 door. Sally hunts movement at the landing. The runner can give the pilot a
 safe approach by making a racket on the wrong side of the path.
 
-This is the design for #448 and #452. The forked gate and approach warning
-are playable. The diversion, line, shelter and tide are proposals.
+This is the design for #448 and #452. The forked gate, approach warning and
+[diversion with Sally](policy.md#install-sally-for-the-native-game) are playable.
+The line, shelter and tide are proposals.
 
 ## Reading a pass
 
@@ -17,6 +18,20 @@ When the plane’s centre is on course to pass between the posts below the
 forks, both players see **PLANE INBOUND** between two gold chevrons and
 hear two knocks. Turning wide or climbing above the forks clears the
 warning.
+
+## Drawing Sally away
+
+With Sally enabled, stand within half a metre of the launch point and use
+the on-foot Extract action (left click or right trigger) to pull the bank
+rattle. It works once per round. A gold ring pulses at the sound source.
+Follow the red pointer over Sally. She walks toward the bank for up to
+eight seconds, then heads back. Wait for **CENTRE LANE CLEAR** before
+committing to a low pass. Alone, pull first and board while she walks.
+
+The clear signal covers a straight flight down the centre from either
+starting slot. It turns green once Sally’s last limb clears the wing path.
+A wide or turning plane can still hit her. **PLANE STRIKE** records a
+physical hit until retry. Round failure is still to come.
 
 ## What happened on the hill
 
@@ -66,8 +81,8 @@ the nose. The runner needs warning before the view fills with the plane.
    gate on the near lip and a winch on the far wall. The pilot chooses an
    approach and lines up the two posts. The runner uses the warning to
    time the diversion even when a bank hides the plane.
-2. **Divert.** On foot, press once at the side bank to start a rattling
-   decoy. Leave before Sally reaches it. Early buys room to move but
+2. **Divert.** On foot, sound the rattle on the side bank.
+   Leave before Sally returns. Early buys room to move but
    risks her return during the pass. Late can save a wavering pilot at
    the cost of a shorter sprint. Show her actual turn and light the clear
    lane only when her limbs clear it. If she stays put, wave off.

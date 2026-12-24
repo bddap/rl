@@ -7,8 +7,8 @@ For this benchmark, allow two seconds per beat and place the bank 0.40 m
 from the lane (about eight runner heights). Require **both** the diversion
 and the return in 8 s each, from each of three starts. This implies 50 mm/s
 along the route. These are provisional design distances and times. The
-test measures straight legs from rest. A turn, limb clearance for a plane
-and a playable decoy window still need an encounter test.
+test measures straight legs from rest. The [live crossing](rescue.md#drawing-sally-away) checks limb clearance
+separately during the diversion and return.
 
 Use seed 281 of the shipped game terrain. Coordinates are seam centres in
 world metres. A grade is rise per horizontal run in percent. The two X

@@ -334,6 +334,10 @@ impl Server {
         self.sim.tick() + u64::from(self.pending.is_some())
     }
 
+    pub fn update_lane(&mut self, clear: bool, strike: bool) {
+        self.sim.update_lane(clear, strike);
+    }
+
     pub fn sim(&self) -> &Sim {
         &self.sim
     }

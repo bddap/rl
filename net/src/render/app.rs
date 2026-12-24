@@ -107,6 +107,7 @@ pub fn build_windowed_app(
                 super::ambience::drive_layers,
                 place_extraction_pillar,
                 super::inbound::update,
+                super::inbound::update_bank,
             )
                 .chain()
                 .run_if(in_state(AppPhase::Playing)),

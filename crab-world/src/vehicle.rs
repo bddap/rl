@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
-const VEHICLE_HALF: Vec3 = Vec3::new(0.11, 0.035, 0.17);
+pub const VEHICLE_HALF: Vec3 = Vec3::new(0.11, 0.035, 0.17);
 
 const VEHICLE_DENSITY: f32 = 50.0;
 

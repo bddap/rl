@@ -80,6 +80,7 @@ fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
                 apply_transforms,
                 place_extraction_pillar,
                 super::inbound::update,
+                super::inbound::update_bank,
                 apply_shot_cam_offset,
                 // Keeps the controls context live like the windowed app.
                 sync_controls_context.before(update_controls_ui::<GcrControls>),

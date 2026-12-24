@@ -1,6 +1,6 @@
 use super::{driver::GameState, *};
 use bevy::audio::PlaybackSettings;
-use net_proto::sim::{ExtractionPoint, UNIT, ground_at};
+use net_proto::sim::{ExtractionPoint, Lane, UNIT, ground_at};
 
 #[derive(Component)]
 pub(super) struct Gate;
@@ -11,13 +11,25 @@ pub(super) struct Warning(Option<Handle<AudioSource>>);
 #[derive(Component)]
 pub(super) struct Knocks;
 
+#[derive(Component)]
+pub(super) struct Ripple;
+
+#[derive(Component)]
+pub(super) struct Rattle;
+
+#[derive(Component)]
+pub(super) struct Bank {
+    sound: Option<Handle<AudioSource>>,
+    heard: Option<u64>,
+}
+
 const AMBER: Color = Color::srgb(1., 0.77, 0.18);
 
 pub(super) fn spawn(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    sounds: Option<ResMut<Assets<AudioSource>>>,
+    mut sounds: Option<ResMut<Assets<AudioSource>>>,
 ) {
     let half = ExtractionPoint::HALF_WIDTH as f32 / UNIT as f32;
     let height = ExtractionPoint::HEIGHT as f32 / UNIT as f32;
@@ -36,6 +48,14 @@ pub(super) fn spawn(
             Visibility::default(),
         ))
         .with_children(|root| {
+            root.spawn((
+                Ripple,
+                Mesh3d(meshes.add(Torus::new(0.06, 0.09))),
+                MeshMaterial3d(metal.clone()),
+                Transform::from_xyz(super::sally::BANK, 0.36, 0.)
+                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                Visibility::Hidden,
+            ));
             for side in [-1., 1.] {
                 let x = side * (half + 0.02);
                 root.spawn((
@@ -54,6 +74,30 @@ pub(super) fn spawn(
             }
         });
 
+    commands.spawn((
+        DespawnOnExit(AppPhase::Playing),
+        Bank {
+            sound: sounds.as_mut().map(|a| {
+                a.add(AudioSource {
+                    bytes: include_bytes!("rattle.ogg").as_slice().into(),
+                })
+            }),
+            heard: None,
+        },
+        Text::default(),
+        TextFont {
+            font_size: FontSize::Px(22.),
+            ..default()
+        },
+        TextColor(AMBER),
+        Node {
+            position_type: PositionType::Absolute,
+            top: percent(13),
+            justify_self: JustifySelf::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.035, 0.065, 0.105)),
+    ));
     let sound = sounds.map(|mut sounds| {
         sounds.add(AudioSource {
             bytes: include_bytes!("inbound.ogg").as_slice().into(),
@@ -119,6 +163,53 @@ fn chevron(parent: &mut ChildSpawnerCommands, direction: f32) {
                 ));
             }
         });
+}
+
+pub(super) fn update_bank(
+    state: NonSend<GameState>,
+    playing: Query<Entity, With<Rattle>>,
+    mut ripple: Single<(&mut Visibility, &mut Transform), With<Ripple>>,
+    mut bank: Single<(&mut Bank, &mut Text, &mut TextColor)>,
+    mut commands: Commands,
+) {
+    let extraction = state.client.sim().extraction();
+    let age = extraction.rattled_at.map(|t| state.client.sim().tick() - t);
+    let (visible, transform) = &mut *ripple;
+    let (bank, text, color) = &mut *bank;
+    let pulse = age.filter(|&age| age < net_proto::sim::TICK_HZ);
+    if bank.heard != extraction.rattled_at {
+        for entity in &playing {
+            commands.entity(entity).despawn();
+        }
+        bank.heard = extraction.rattled_at;
+        if pulse.is_some()
+            && let Some(sound) = &bank.sound
+        {
+            commands.spawn((
+                DespawnOnExit(AppPhase::Playing),
+                Rattle,
+                AudioPlayer(sound.clone()),
+                PlaybackSettings::DESPAWN,
+            ));
+        }
+    }
+    **visible = if let Some(age) = pulse {
+        transform.scale = Vec3::splat(1. + (age % 10) as f32 / 10.);
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+    let (label, tint) = match extraction.lane {
+        Lane::Absent => ("", AMBER),
+        Lane::Blocked if extraction.rattled_at.is_none() => ("  SALLY BLOCKS THE LANE  ", AMBER),
+        Lane::Blocked => ("  BANK RATTLED  /  LANE BLOCKED  ", AMBER),
+        Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
+        Lane::Strike => ("  PLANE STRIKE  ", Color::srgb(1., 0.38, 0.3)),
+    };
+    if text.0 != label {
+        text.0 = label.to_owned();
+        color.0 = tint;
+    }
 }
 
 pub(super) fn update(
@@ -216,5 +307,37 @@ fn solo_warning_sounds_once_cancels_and_rearms() {
             assert_eq!(knocks[0], last);
         }
         previous = knocks.first().copied();
+    }
+}
+
+#[test]
+fn a_retry_silences_the_rattle_and_rearms_it() {
+    let me = PlayerId(0);
+    let mut app = App::new();
+    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<AudioSource>>()
+        .add_systems(Startup, spawn)
+        .add_systems(Update, update_bank);
+    let mut first = None;
+    for (tick, pull) in [(1, Some(1)), (2, Some(1)), (3, None), (4, Some(4))] {
+        let mut state = app.world_mut().non_send_mut::<GameState>();
+        let mut snap = state.client.core_snapshot();
+        snap.tick = tick;
+        snap.extraction.lane = Lane::Blocked;
+        snap.extraction.rattled_at = pull;
+        state.client.apply_core_snapshot(snap);
+        app.update();
+        let world = app.world_mut();
+        let mut sounds = world.query_filtered::<Entity, With<AudioPlayer>>();
+        let players = sounds.iter(world).collect::<Vec<_>>();
+        assert_eq!(players.len(), usize::from(pull.is_some()));
+        match tick {
+            1 => first = Some(players[0]),
+            2 => assert_eq!(first, Some(players[0])),
+            4 => assert_ne!(first, Some(players[0])),
+            _ => {}
+        }
     }
 }

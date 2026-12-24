@@ -284,8 +284,10 @@ on each native peer. Choose Solo to play alone or Host to invite others.
 Peers must agree on whether Sally is enabled, including when joining a live
 round. Without the option the game runs without Sally.
 
-With Sally enabled the game draws a level start on the terrain. Sally starts half a metre ahead of the spawn line. The host issues
-`walk_left` at 64 Hz once the joints exist. The actor sees height above
+With Sally enabled the game draws a level start on the terrain. Sally
+guards the centre of the gate. At 64 Hz the host asks the actor to stand
+or walk laterally toward the gate centre or the [rattling bank](rescue.md#drawing-sally-away)
+0.40 m to one side. The actor sees height above
 terrain under the carapace. Its targets pass through the same servo filter
 as in evaluation. Craft and crab share the host's physics world. While Sally is active, each
 30 Hz craft frame includes her spawn tick and 61 world poses in skin order

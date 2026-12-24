@@ -6,13 +6,15 @@ use bevy::{
     mesh::skinning::SkinnedMesh,
     prelude::*,
 };
-use bevy_rapier3d::prelude::RapierMultibodyJointHandle;
+use bevy_rapier3d::prelude::{RapierMultibodyJointHandle, ReadRapierContext};
+use crab_world::vehicle::{VEHICLE_HALF, Vehicle, VehicleKind};
 use crab_world::{
     eval::{Policy, Servos, Task, model_left},
     policy::Driver,
     sally::Skeleton,
     terrain::Terrain,
 };
+use net_proto::sim::{SPAWN_SLOT_PITCH, UNIT};
 use net_proto::vehicles::{BonePose, SALLY_BONES, SallyPose};
 
 use super::{
@@ -20,6 +22,8 @@ use super::{
     driver::{GameState, RenderClock},
     pose::*,
 };
+
+pub(super) const BANK: f32 = 0.4;
 
 pub struct SallyAssets {
     pub skeleton: Skeleton,
@@ -40,10 +44,12 @@ struct Body {
     bones: Vec<Entity>,
     servos: Option<Servos>,
     left: Vec3,
+    gate: Vec3,
     tick: usize,
 }
 
 struct View {
+    pointer: Entity,
     spawn_tick: u64,
     skin: Entity,
     joints: Vec<Entity>,
@@ -51,6 +57,7 @@ struct View {
 }
 
 pub(super) fn install(app: &mut App, assets: SallyAssets) {
+    app.add_systems(FixedLast, crossing);
     let root = Dir::default();
     root.insert_asset(std::path::Path::new("sally.glb"), assets.glb);
     app.register_asset_source(
@@ -95,7 +102,9 @@ fn spawn(world: &mut World, skeleton: &Skeleton) -> Body {
         .sally_spawn();
     let (x, z) = pos.to_meters();
     let terrain = world.resource::<Terrain>();
-    let rotation = Quat::from_rotation_y(yaw);
+    let left = Quat::from_rotation_y(yaw) * Vec3::X;
+    let axis = model_left(skeleton).expect("validated rig");
+    let rotation = Quat::from_rotation_y(yaw + axis.z.atan2(axis.x));
     let mut at = Transform::from_xyz(x, 0., z).with_rotation(rotation);
     let mut lift = f32::NEG_INFINITY;
     for (bone, pose) in skeleton.bones.iter().zip(skeleton.rest_poses(at)) {
@@ -113,7 +122,8 @@ fn spawn(world: &mut World, skeleton: &Skeleton) -> Body {
         spawn_tick: world.non_send::<GameState>().client.sim().tick(),
         bones,
         servos: None,
-        left: rotation * model_left(skeleton).expect("validated rig"),
+        left,
+        gate: at.translation,
         tick: 0,
     }
 }
@@ -140,12 +150,61 @@ pub(super) fn drive(world: &mut World) {
         let servos = body.servos.get_or_insert_with(|| {
             Servos::attach(world, skeleton, &body.bones).expect("validated joints")
         });
-        let obs = servos.observe(world, skeleton, Task::WalkLeft, body.tick, body.left);
+        let sim = world.non_send::<GameState>().coord.server().unwrap().sim();
+        let away = sim.extraction().drawing_sally(sim.tick());
+        let root = world.get::<Transform>(body.bones[0]).unwrap();
+        let offset = (root.translation - body.gate).dot(body.left);
+        let target = if away { BANK } else { 0. };
+        let task = if offset < target - 0.01 {
+            Task::WalkLeft
+        } else if offset > target + 0.01 {
+            Task::WalkRight
+        } else {
+            Task::Stand
+        };
+        let obs = servos.observe(world, skeleton, task, body.tick, body.left);
         let mut action = vec![0.; obs.hinges.len()];
         driver.act(&obs, &mut action);
         servos.drive(world, skeleton, &action);
         body.tick += 1;
     });
+}
+
+fn beyond_lane(hull: &[Vec3], pose: &Transform, gate: Vec3, left: Vec3) -> bool {
+    let edge = VEHICLE_HALF.x + SPAWN_SLOT_PITCH as f32 / UNIT as f32;
+    hull.iter()
+        .all(|&p| (pose.transform_point(p) - gate).dot(left) > edge)
+}
+
+fn crossing(
+    mut state: NonSendMut<GameState>,
+    sally: Res<Sally>,
+    transforms: Query<&Transform>,
+    vehicles: Query<(Entity, &Vehicle)>,
+    rapier: ReadRapierContext,
+) {
+    let Some(body) = &sally.body else { return };
+    let server = state.coord.server_mut().unwrap();
+    let physics = rapier.single().unwrap();
+    let strike = vehicles.iter().any(|(e, v)| {
+        v.kind == VehicleKind::Plane
+            && physics.contact_pairs_with(e).any(|pair| {
+                pair.has_any_active_contact()
+                    && [pair.collider1(), pair.collider2()]
+                        .into_iter()
+                        .flatten()
+                        .any(|c| body.bones.contains(&c))
+            })
+    });
+    let clear = body
+        .bones
+        .iter()
+        .zip(&sally.skeleton.bones)
+        .all(|(&entity, bone)| {
+            let pose = transforms.get(entity).unwrap();
+            beyond_lane(&bone.hull, pose, body.gate, body.left)
+        });
+    server.update_lane(clear, strike);
 }
 
 pub(super) fn capture(world: &World) -> Option<SallyPose> {
@@ -182,7 +241,27 @@ fn skin(world: &mut World) -> View {
             bevy::camera::visibility::NoFrustumCulling,
         ))
         .id();
+    let mesh = world
+        .resource_mut::<Assets<Mesh>>()
+        .add(Cone::new(0.075, 0.13));
+    let material = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            emissive: LinearRgba::new(3., 0.08, 0.03, 1.),
+            unlit: true,
+            base_color: Color::srgb(1., 0.12, 0.04),
+            ..default()
+        });
+    let pointer = world
+        .spawn((
+            ChildOf(skin),
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
+        ))
+        .id();
     View {
+        pointer,
         spawn_tick: 0,
         skin,
         joints,
@@ -228,6 +307,12 @@ pub(super) fn render(world: &mut World) {
     let offset = world.resource::<RenderOrigin>().offset_m();
     world.try_resource_scope(|world, sally: Mut<Sally>| {
         let Some(view) = &sally.view else { return };
+        if let Some(pose) = view.poses[0].sample(clock.tick, clock.frac) {
+            world
+                .get_mut::<Transform>(view.pointer)
+                .unwrap()
+                .translation = pose.pos - offset + Vec3::Y * 0.18;
+        }
         for (&e, window) in view.joints.iter().zip(view.poses.iter()) {
             if let Some(pose) = window.sample(clock.tick, clock.frac) {
                 *world.get_mut::<Transform>(e).unwrap() =
@@ -240,6 +325,41 @@ pub(super) fn render(world: &mut World) {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_vertex_of_a_rotated_claw_must_leave_the_flight_path() {
+        let gate = Vec3::new(20., 3., 10.);
+        let claw = [Vec3::ZERO, Vec3::X * 0.05];
+        let pose = |z| {
+            Transform::from_translation(gate + Vec3::Z * z)
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2))
+        };
+        assert!(!beyond_lane(&claw, &pose(0.21), gate, Vec3::Z));
+        assert!(beyond_lane(&claw, &pose(0.22), gate, Vec3::Z));
+    }
+
+    pub(in crate::render) fn check_crossing(world: &mut World) {
+        use bevy::ecs::system::RunSystemOnce;
+        use net_proto::sim::Lane;
+        let body = world.resource::<Sally>().body.as_ref().unwrap();
+        let (bones, gate, left) = (body.bones.clone(), body.gate, body.left);
+        for &bone in &bones {
+            world.get_mut::<Transform>(bone).unwrap().translation = gate + left * BANK;
+        }
+        for (distance, lane) in [
+            (0., Lane::Blocked),
+            (BANK, Lane::Clear),
+            (0., Lane::Blocked),
+        ] {
+            world
+                .get_mut::<Transform>(*bones.last().unwrap())
+                .unwrap()
+                .translation = gate + left * distance;
+            world.run_system_once(crossing).unwrap();
+            let sim = world.non_send::<GameState>().coord.server().unwrap().sim();
+            assert_eq!(sim.core_snapshot().extraction.lane, lane);
+        }
+    }
 
     pub(in crate::render) fn install_fixture(world: &mut World) -> Entity {
         use crab_world::{
@@ -277,6 +397,7 @@ pub(super) mod tests {
         let actor = Actor::new(&Anatomy::new(&skeleton).unwrap());
         let driver = Driver::new(&skeleton, actor).unwrap();
         let view = View {
+            pointer: world.spawn(Transform::default()).id(),
             skin: world.spawn(Visibility::Hidden).id(),
             joints: (0..SALLY_BONES)
                 .map(|_| world.spawn(Transform::default()).id())
@@ -297,6 +418,7 @@ pub(super) mod tests {
     #[test]
     fn a_missing_retry_frame_cannot_blend_old_and_new_bones() {
         let mut view = View {
+            pointer: Entity::PLACEHOLDER,
             skin: Entity::PLACEHOLDER,
             joints: vec![],
             spawn_tick: 0,

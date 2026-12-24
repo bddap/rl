@@ -1273,7 +1273,8 @@ mod tests {
             .unwrap();
         let (px, pz) = player.pos().to_meters();
         let [x, _, z] = next.bones.first().unwrap().pos;
-        assert!(((x - px).hypot(z - pz) - 0.5).abs() < 0.002);
+        assert!(((x - px).hypot(z - pz) - 5.5).abs() < 0.002);
+        super::super::sally::tests::check_crossing(world);
     }
 
     /// rl#409 repro: a ship boarded on a live host must answer the stick BOTH before

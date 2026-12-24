@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::reader::Reader;
 
-use crate::sim::{ExtractionPoint, JumpWindows, Outcome, Player, PlayerId, PlayerStatus};
+use crate::sim::{ExtractionPoint, JumpWindows, Lane, Outcome, Player, PlayerId, PlayerStatus};
 use crate::wire::{pos_bytes, pos_from_bytes};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +79,8 @@ impl CoreSnapshot {
         out.extend_from_slice(&pos_bytes(self.extraction.pos()));
         out.extend_from_slice(&self.extraction.gate_yaw.to_le_bytes());
         out.push(self.extraction.inbound as u8);
+        out.push(self.extraction.lane as u8);
+        out.extend_from_slice(&self.extraction.rattled_at.unwrap_or_default().to_le_bytes());
 
         out.push(self.outcome.tag());
 
@@ -137,6 +139,18 @@ impl CoreSnapshot {
             _ => return Err(SnapshotDecodeError::BadTag),
         };
 
+        let lane = match r.byte()? {
+            0 => Lane::Absent,
+            1 => Lane::Blocked,
+            2 => Lane::Clear,
+            3 => Lane::Strike,
+            _ => return Err(SnapshotDecodeError::BadTag),
+        };
+        let rattled_at = match u64::from_le_bytes(r.take()?) {
+            0 => None,
+            t if t <= tick && lane != Lane::Absent => Some(t),
+            _ => return Err(SnapshotDecodeError::BadTag),
+        };
         let outcome = Outcome::from_tag(r.byte()?).ok_or(SnapshotDecodeError::BadTag)?;
 
         let n_roster = u32::from_le_bytes(r.take::<4>()?) as usize;
@@ -162,6 +176,8 @@ impl CoreSnapshot {
                 pos,
                 gate_yaw,
                 inbound,
+                lane,
+                rattled_at,
             },
             outcome,
             roster,

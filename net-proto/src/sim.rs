@@ -182,7 +182,7 @@ const PLAYER_HEIGHT_FP: i64 = player_heights(1.0);
 const EXTRACTION_DISTANCE: i64 = (8.5 * UNIT as f64) as i64;
 
 /// Spacing between player spawn slots along the z=0 spawn line.
-const SPAWN_SLOT_PITCH: i64 = player_heights(2.0 / 1.8);
+pub const SPAWN_SLOT_PITCH: i64 = player_heights(2.0 / 1.8);
 
 /// Reach-the-objective radius.
 pub const EXTRACT_RADIUS: i64 = player_heights(2.0 / 1.8);
@@ -508,15 +508,29 @@ pub struct PilotPose {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    Absent = 0,
+    Blocked = 1,
+    Clear = 2,
+    Strike = 3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtractionPoint {
     pub(crate) pos: Pos,
     pub gate_yaw: u16,
     pub inbound: bool,
+    pub lane: Lane,
+    pub rattled_at: Option<u64>,
 }
 
 impl ExtractionPoint {
     pub const HALF_WIDTH: i64 = UNIT * 6 / 10;
     pub const HEIGHT: i64 = UNIT * 12 / 10;
+
+    pub fn drawing_sally(self, tick: u64) -> bool {
+        self.rattled_at.is_some_and(|t| tick - t < 8 * TICK_HZ)
+    }
 
     pub fn gate(self) -> Pos {
         let (x, z) = rotate(0, 3 * UNIT, self.gate_yaw.into());
@@ -646,9 +660,21 @@ impl Sim {
 
     pub fn sally_spawn(&self) -> (Pos, f32) {
         (
-            self.spawn_frame.place(0, UNIT / 2),
+            self.extraction.gate(),
             trig_client::turns_to_radians(self.spawn_frame.rot),
         )
+    }
+
+    pub(crate) fn update_lane(&mut self, clear: bool, strike: bool) {
+        if matches!(self.extraction.lane, Lane::Blocked | Lane::Clear) {
+            self.extraction.lane = if strike {
+                Lane::Strike
+            } else if clear {
+                Lane::Clear
+            } else {
+                Lane::Blocked
+            };
+        }
     }
 
     pub fn has_player(&self, pid: PlayerId) -> bool {
@@ -680,6 +706,12 @@ impl Sim {
             pos: frame.place(0, EXTRACTION_DISTANCE),
             gate_yaw: frame.rot as u16,
             inbound: false,
+            lane: if cfg.sally {
+                Lane::Blocked
+            } else {
+                Lane::Absent
+            },
+            rattled_at: None,
         };
         (frame, map, extraction)
     }
@@ -752,6 +784,22 @@ impl Sim {
 
         let ex = self.extraction.pos;
         for (id, p) in self.players.iter_mut() {
+            if self.extraction.lane == Lane::Blocked
+                && self.extraction.rattled_at.is_none()
+                && p.status == PlayerStatus::InPlay
+                && p.alt == 0
+                && !pilots.contains_key(id)
+                && inputs[id].pressed(buttons::ACTION)
+                && within(
+                    p.pos.x,
+                    p.pos.z,
+                    self.spawn_frame.origin.x,
+                    self.spawn_frame.origin.z,
+                    UNIT / 2,
+                )
+            {
+                self.extraction.rattled_at = Some(self.tick);
+            }
             // Grounded only (rl#355): extraction is stepping onto the pad, and a
             // walker sailing over it at plane speed must not scoop the win mid-air.
             if p.status == PlayerStatus::InPlay
@@ -941,7 +989,11 @@ impl Sim {
             pos,
             gate_yaw,
             inbound,
+            lane,
+            rattled_at,
         } = extraction;
+        h.write(&[*lane as u8]);
+        h.write(&rattled_at.unwrap_or_default().to_le_bytes());
         h.write(&gate_yaw.to_le_bytes());
         h.write(&[*inbound as u8]);
         h.write(&pos_bytes(*pos));
@@ -2184,6 +2236,8 @@ mod tests {
             pos: Pos { x: 0, z: 3 * UNIT },
             gate_yaw: 0,
             inbound: false,
+            lane: Lane::Absent,
+            rattled_at: None,
         };
         let at = |ticks: i64| {
             let pos = Pos {
@@ -2286,6 +2340,52 @@ mod tests {
         let p0 = sim.player(PlayerId(0)).unwrap();
         assert_eq!(p0.pos(), craft, "the walker rides the fed craft pose");
         assert_eq!(p0.yaw(), 7, "facing follows the craft too");
+    }
+
+    #[test]
+    fn rattle_is_one_grounded_pull_and_clearance_follows_physics() {
+        let id = PlayerId(0);
+        let mut host = Sim::for_game(281, &[id], true);
+        let mut peer = Sim::new(4, &[id]);
+        let pull = BTreeMap::from([(id, Input::new(0., 0., 0., buttons::ACTION))]);
+        step_on_foot(&mut peer, &pull);
+        assert_eq!(peer.extraction().rattled_at, None);
+        let pilot = PilotPose {
+            kind: VehicleKind::Plane,
+            pos: host.spawn_frame.origin,
+            yaw: 0,
+            alt: 0,
+            vel: Vel::default(),
+        };
+        host.step(&pull, &BTreeMap::from([(id, pilot)]));
+        assert_eq!(host.extraction().rattled_at, None);
+        host.players.get_mut(&id).unwrap().alt = UNIT;
+        step_on_foot(&mut host, &pull);
+        assert_eq!(host.extraction().rattled_at, None);
+        host.players.get_mut(&id).unwrap().alt = 0;
+        step_on_foot(&mut host, &pull);
+        let fired = host.tick();
+        assert!(host.extraction().drawing_sally(fired + 8 * TICK_HZ - 1));
+        assert!(!host.extraction().drawing_sally(fired + 8 * TICK_HZ));
+        assert_eq!(host.extraction().lane, Lane::Blocked);
+        for (clear, strike, expected) in [
+            (false, false, Lane::Blocked),
+            (true, false, Lane::Clear),
+            (false, false, Lane::Blocked),
+            (false, true, Lane::Strike),
+            (true, false, Lane::Strike),
+        ] {
+            host.update_lane(clear, strike);
+            step_on_foot(&mut host, &pull);
+            peer.apply_core_snapshot(
+                CoreSnapshot::from_bytes(&host.core_snapshot().to_bytes()).unwrap(),
+            );
+            assert_eq!(peer.extraction().lane, expected);
+            assert_eq!(peer.extraction().rattled_at, Some(fired));
+        }
+        host.reset();
+        assert_eq!(host.extraction().rattled_at, None);
+        assert_eq!(host.extraction().lane, Lane::Blocked);
     }
 
     #[test]
