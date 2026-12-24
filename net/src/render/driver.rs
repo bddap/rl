@@ -967,7 +967,11 @@ fn log_round_edges(world: &mut World) {
 }
 
 pub(super) fn drive_client_sim(world: &mut World) {
-    let raw = world.resource::<Time>().delta_secs_f64();
+    // Only the host owes physics for time beyond the virtual clock's frame cap.
+    let raw = match PeerRole::of(world.non_send::<GameState>()) {
+        PeerRole::ServerAuth => world.resource::<Time<Real>>().delta_secs_f64(),
+        PeerRole::RemoteAdopt => world.resource::<Time>().delta_secs_f64(),
+    };
     let dt = world.non_send_mut::<GameState>().dt_window.smooth(raw);
     advance_frame(world, dt);
 }
@@ -1026,11 +1030,6 @@ fn advance_frame(world: &mut World, dt: f64) {
     // player, so once per frame — after the tick drain — is plenty. A remote-adopt client has
     // no server and drains nothing.
     crate::net_loop::surface_starvation(world.non_send_mut::<GameState>().server_mut());
-
-    if applied == MAX_TICKS_PER_FRAME {
-        let mut state = world.non_send_mut::<GameState>();
-        state.accumulator = state.accumulator.min(TICK_DT);
-    }
 
     log_round_edges(world);
 
@@ -1757,6 +1756,31 @@ mod tests {
     }
 
     #[test]
+    fn host_recovers_elapsed_time_after_repeated_slow_frames() {
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+
+        let mut app = host(0);
+        app.add_systems(Update, drive_client_sim);
+        let mut peak = 0;
+        for ms in std::iter::repeat_n(405, 8).chain(std::iter::repeat_n(0, 24)) {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                ms,
+            )));
+            app.update();
+            let stats = app
+                .world()
+                .resource::<crab_world::debug_overlay::SimFrameStats>();
+            peak = peak.max(stats.ticks);
+        }
+        assert_eq!(peak, super::MAX_TICKS_PER_FRAME);
+        let state = app.world().non_send::<GameState>();
+        assert_eq!(state.client.sim().tick(), 97);
+        assert!(state.pending_pump.is_none());
+        assert!((state.accumulator - (3.24 - 97.0 * TICK_DT)).abs() < 1e-9);
+    }
+
+    #[test]
     fn bunched_time_deltas_advance_the_render_clock_evenly() {
         let me = net_proto::sim::PlayerId(0);
         let client = net_proto::client::ClientSim::new(0xC0FFEE, &[me], me);
@@ -1775,7 +1799,7 @@ mod tests {
         for frame in 0..6 * DT_WINDOW {
             let raw = if frame % 2 == 0 { fast } else { TICK_DT - fast };
             world
-                .resource_mut::<Time>()
+                .resource_mut::<Time<Real>>()
                 .advance_by(std::time::Duration::from_secs_f64(raw));
             drive_client_sim(world);
             let clock = *world.resource::<RenderClock>();
