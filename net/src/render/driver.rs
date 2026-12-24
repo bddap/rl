@@ -378,6 +378,8 @@ pub(super) struct PendingInput {
     pub(super) forward: f32,
     pub(super) yaw_delta: f32,
     pub(super) action: bool,
+    pub(super) rattle: bool,
+    pub(super) drop_line: bool,
     pub(super) restart: bool,
     pub(super) sprint: bool,
     pub(super) jump: bool,
@@ -688,6 +690,12 @@ fn take_local_control(world: &mut World) -> LocalControl {
         let mut pending = world.resource_mut::<PendingInput>();
         let look_axis = (pending.yaw_delta / MAX_YAW_PER_TICK_RADIANS).clamp(-1.0, 1.0);
         let btns = (if pending.action { buttons::ACTION } else { 0 })
+            | (if pending.rattle { buttons::RATTLE } else { 0 })
+            | (if pending.drop_line {
+                buttons::DROP_LINE
+            } else {
+                0
+            })
             | (if pending.restart { buttons::RESTART } else { 0 })
             | (if pending.sprint { buttons::SPRINT } else { 0 })
             | (if pending.jump { buttons::JUMP } else { 0 })
@@ -695,6 +703,8 @@ fn take_local_control(world: &mut World) -> LocalControl {
         let input = Input::new(pending.strafe, pending.forward, look_axis, btns);
         pending.yaw_delta = 0.0;
         pending.action = false;
+        pending.rattle = false;
+        pending.drop_line = false;
         pending.restart = false;
         pending.sprint = false;
         pending.jump = false;
@@ -1217,7 +1227,13 @@ mod tests {
             .into_iter()
             .enumerate()
         {
+            if frame == 3 {
+                world
+                    .resource_mut::<ButtonInput<MouseButton>>()
+                    .press(MouseButton::Left);
+            }
             world.run_system_once(gather_input).unwrap();
+            world.resource_mut::<ButtonInput<MouseButton>>().clear();
             super::apply_vehicle_request(world);
             assert_eq!(world.resource::<super::LocalVehicle>().context(), expected);
             let pending = world.resource::<super::PendingInput>();
@@ -1230,7 +1246,8 @@ mod tests {
                 (Vec2::Y, 0.5)
             };
             assert_eq!((flight.wasd, flight.rt), drive);
-            super::take_local_control(world);
+            let input = super::take_local_control(world).sim_input();
+            assert_eq!(input.pressed(buttons::DROP_LINE), frame == 3);
         }
     }
 
@@ -1661,7 +1678,7 @@ mod tests {
     }
 
     #[test]
-    fn piloting_feeds_the_sim_a_neutral_foot_input_except_restart() {
+    fn piloting_passes_only_restart_and_drop_to_the_sim() {
         let walk = Input::new(0.5, -0.5, 0.25, buttons::ACTION);
         assert_eq!(
             LocalControl::OnFoot(walk).sim_input(),
@@ -1687,11 +1704,10 @@ mod tests {
                 1.0,
                 0.0,
                 0.0,
-                buttons::RESTART | buttons::ACTION
+                buttons::RESTART | buttons::ACTION | buttons::DROP_LINE
             ))
             .sim_input(),
-            Input::new(0.0, 0.0, 0.0, buttons::RESTART),
-            "RESTART is available in every context (rl#261) — it alone rides along"
+            Input::new(0.0, 0.0, 0.0, buttons::RESTART | buttons::DROP_LINE)
         );
     }
 

@@ -26,6 +26,7 @@ pub enum Action {
     Jump,
     Slide,
     Extract,
+    DropLine,
     PlaneAttitude,
     PlaneThrottle,
     PlaneBrake,
@@ -209,7 +210,7 @@ pub(crate) fn context_binding(
         .unwrap_or_else(|| panic!("missing {action:?} in {ctx:?}"))
 }
 
-pub const BINDINGS: [Binding<GcrControls>; 37] = [
+pub const BINDINGS: [Binding<GcrControls>; 38] = [
     Binding {
         contexts: &[GcrContext::OnFoot, GcrContext::Ship],
         action: Action::BoardPlane,
@@ -304,9 +305,16 @@ pub const BINDINGS: [Binding<GcrControls>; 37] = [
     Binding {
         contexts: &[GcrContext::OnFoot],
         action: Action::Extract,
-        label: "Extract",
+        label: "Rattle / extract",
         keyboard: KbBinding::new(&[], &[MouseInput::Left]),
         pad: PadBinding::new(&[PadButton::RightTrigger]),
+    },
+    Binding {
+        contexts: &[GcrContext::Plane],
+        action: Action::DropLine,
+        label: "Drop line",
+        keyboard: KbBinding::new(&[], &[MouseInput::Left]),
+        pad: PadBinding::new(&[PadButton::South]),
     },
     Binding {
         contexts: &[GcrContext::Plane],
@@ -576,7 +584,7 @@ mod tests {
         Device, Glyph, assert_scheme_well_formed, binding, legend, reveal_glyph,
     };
 
-    const ALL_ACTIONS: [Action; 37] = [
+    const ALL_ACTIONS: [Action; 38] = [
         Action::MoveForward,
         Action::MoveBack,
         Action::StrafeLeft,
@@ -587,6 +595,7 @@ mod tests {
         Action::Jump,
         Action::Slide,
         Action::Extract,
+        Action::DropLine,
         Action::PlaneAttitude,
         Action::PlaneThrottle,
         Action::PlaneBrake,
@@ -636,6 +645,7 @@ mod tests {
                 | Action::Jump
                 | Action::Slide
                 | Action::Extract
+                | Action::DropLine
                 | Action::PlaneAttitude
                 | Action::PlaneThrottle
                 | Action::PlaneBrake
@@ -715,7 +725,7 @@ mod tests {
         assert!(plane.iter().any(|l| l.label == "Rudder left"));
         assert!(!plane.iter().any(|l| l.label == "Strafe left"));
         assert!(
-            !plane.iter().any(|l| l.label == "Extract"),
+            !plane.iter().any(|l| l.label == "Rattle / extract"),
             "no Extract while piloting"
         );
         assert_eq!(
@@ -748,7 +758,7 @@ mod tests {
         assert!(ship.iter().any(|l| l.label == "Match velocity"));
         assert!(!ship.iter().any(|l| l.label == "Throttle"));
         assert!(
-            !ship.iter().any(|l| l.label == "Extract"),
+            !ship.iter().any(|l| l.label == "Rattle / extract"),
             "no Extract while piloting"
         );
         assert_eq!(
@@ -777,7 +787,7 @@ mod tests {
             assert!(menu.iter().any(|l| l.label == label), "menu misses {label}");
         }
         assert!(
-            !menu.iter().any(|l| l.label == "Extract"),
+            !menu.iter().any(|l| l.label == "Rattle / extract"),
             "no round verbs in the menu"
         );
         assert_eq!(GcrControls::context_label(GcrContext::Menu), "Menu");

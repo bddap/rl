@@ -16,7 +16,7 @@ use crate::vehicles::VehicleFrame;
 
 // Bumped on every wire-format change: peers on different formats refuse each other at
 // the ALPN instead of mis-framing.
-pub const ALPN: &[u8] = b"giant-crab-rescue/hostauth/29";
+pub const ALPN: &[u8] = b"giant-crab-rescue/hostauth/30";
 
 /// Hard cap every receiver enforces on a decoded frame body — the codec-level bound
 /// both the reliable stream's length prefix and the datagram fragment count obey.

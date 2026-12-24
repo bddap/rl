@@ -482,7 +482,7 @@ impl Server {
             // client already masks (`LocalControl::sim_input`), but the server doesn't
             // TRUST it to (rl#191) — and a starved HOLD would otherwise replay the last
             // pre-boarding walk input underneath the craft. `Input::pilot_masked` owns
-            // what survives (RESTART, rl#261) and why.
+            // which taps survive.
             let input = if self.pilot_intents.contains_key(&pid) {
                 input.pilot_masked()
             } else {

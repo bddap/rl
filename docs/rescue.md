@@ -7,7 +7,7 @@ safe approach by making a racket on the wrong side of the path.
 
 This is the design for #448 and #452. The forked gate, approach warning and
 [diversion with Sally](policy.md#install-sally-for-the-native-game) are playable.
-The line, shelter and tide are proposals.
+The plane can drop a line. The catch, shelter and tide are proposals.
 
 ## Reading a pass
 
@@ -19,11 +19,19 @@ forks, both players see **PLANE INBOUND** between two gold chevrons and
 hear two knocks. Turning wide or climbing above the forks clears the
 warning.
 
+During your own approach warning, press left mouse or gamepad A in the
+plane to **Drop line**. The server checks the projected course at the
+press. Both players see **LINE HIT** for a path through
+the forks or **LINE MISS** otherwise. Holding the button through a turn
+does not retry. The ship cannot drop a line. Hold Tab or Back to see
+the controls for the current role.
+
 ## Drawing Sally away
 
 With Sally enabled, stand within half a metre of the launch point and use
-the on-foot Extract action (left click or right trigger) to pull the bank
-rattle. It works once per round. A gold ring pulses at the sound source.
+**Rattle / extract** (left click or right trigger) to pull the bank
+rattle. Both players see **RATTLE HIT** or **RATTLE MISS**. After a
+miss, get back in range and press again. It works once per round. A gold ring pulses at the sound source.
 Follow the red pointer over Sally. She walks toward the bank for up to
 eight seconds, then heads back. Wait for **CENTRE LANE CLEAR** before
 committing to a low pass. Alone, pull first and board while she walks.

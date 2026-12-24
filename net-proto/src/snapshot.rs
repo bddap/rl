@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use crate::reader::Reader;
 
-use crate::sim::{ExtractionPoint, JumpWindows, Lane, Outcome, Player, PlayerId, PlayerStatus};
+use crate::sim::{
+    Attempt, ExtractionPoint, JumpWindows, Lane, Outcome, Player, PlayerId, PlayerStatus,
+};
 use crate::wire::{pos_bytes, pos_from_bytes};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +82,15 @@ impl CoreSnapshot {
         out.extend_from_slice(&self.extraction.gate_yaw.to_le_bytes());
         out.push(self.extraction.inbound as u8);
         out.push(self.extraction.lane as u8);
-        out.extend_from_slice(&self.extraction.rattled_at.unwrap_or_default().to_le_bytes());
+        for attempt in [self.extraction.rattle, self.extraction.drop_line] {
+            match attempt {
+                None => out.push(0),
+                Some(a) => {
+                    out.push(if a.hit { 2 } else { 1 });
+                    out.extend_from_slice(&a.tick.to_le_bytes());
+                }
+            }
+        }
 
         out.push(self.outcome.tag());
 
@@ -146,11 +156,25 @@ impl CoreSnapshot {
             3 => Lane::Strike,
             _ => return Err(SnapshotDecodeError::BadTag),
         };
-        let rattled_at = match u64::from_le_bytes(r.take()?) {
-            0 => None,
-            t if t <= tick && lane != Lane::Absent => Some(t),
-            _ => return Err(SnapshotDecodeError::BadTag),
+        let mut attempt = || {
+            let tag = r.byte()?;
+            if tag == 0 {
+                return Ok(None);
+            }
+            let at = u64::from_le_bytes(r.take()?);
+            if tag > 2 || at == 0 || at > tick {
+                return Err(SnapshotDecodeError::BadTag);
+            }
+            Ok(Some(Attempt {
+                tick: at,
+                hit: tag == 2,
+            }))
         };
+        let rattle = attempt()?;
+        let drop_line = attempt()?;
+        if lane == Lane::Absent && rattle.is_some_and(|a| a.hit) {
+            return Err(SnapshotDecodeError::BadTag);
+        }
         let outcome = Outcome::from_tag(r.byte()?).ok_or(SnapshotDecodeError::BadTag)?;
 
         let n_roster = u32::from_le_bytes(r.take::<4>()?) as usize;
@@ -177,7 +201,8 @@ impl CoreSnapshot {
                 gate_yaw,
                 inbound,
                 lane,
-                rattled_at,
+                rattle,
+                drop_line,
             },
             outcome,
             roster,

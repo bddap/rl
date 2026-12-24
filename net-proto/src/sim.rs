@@ -17,12 +17,9 @@ pub mod buttons {
     pub const SPRINT: u8 = 1 << 2;
     pub const JUMP: u8 = 1 << 3;
     pub const SLIDE: u8 = 1 << 4;
-    /// The foot buttons that stay live while piloting ([`super::Input::pilot_masked`]):
-    /// RESTART works in every context (rl#261 — every cockpit legend in
-    /// `net::controls` promises "Restart round"), while the rest must NOT — the ship's
-    /// brake shares South with Jump (rl#355) and Extract's triggers ride the flight
-    /// controls, so an unmasked pilot would hop or extract mid-maneuver.
-    pub const PILOT_MASK: u8 = RESTART;
+    pub const RATTLE: u8 = 1 << 6;
+    pub const DROP_LINE: u8 = 1 << 5;
+    pub const PILOT_MASK: u8 = RESTART | DROP_LINE;
     /// The held-state buttons a starved-tick hold preserves ([`super::Input::hold`]):
     /// sprint and slide are stances like the move axes, not taps — dropping them
     /// mid-lag would break a slide the player is still holding.
@@ -516,20 +513,31 @@ pub enum Lane {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Attempt {
+    pub tick: u64,
+    pub hit: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtractionPoint {
     pub(crate) pos: Pos,
     pub gate_yaw: u16,
     pub inbound: bool,
     pub lane: Lane,
-    pub rattled_at: Option<u64>,
+    pub rattle: Option<Attempt>,
+    pub drop_line: Option<Attempt>,
 }
 
 impl ExtractionPoint {
     pub const HALF_WIDTH: i64 = UNIT * 6 / 10;
     pub const HEIGHT: i64 = UNIT * 12 / 10;
 
+    pub fn rattled_at(self) -> Option<u64> {
+        self.rattle.filter(|a| a.hit).map(|a| a.tick)
+    }
+
     pub fn drawing_sally(self, tick: u64) -> bool {
-        self.rattled_at.is_some_and(|t| tick - t < 8 * TICK_HZ)
+        self.rattled_at().is_some_and(|t| tick - t < 8 * TICK_HZ)
     }
 
     pub fn gate(self) -> Pos {
@@ -711,7 +719,8 @@ impl Sim {
             } else {
                 Lane::Absent
             },
-            rattled_at: None,
+            rattle: None,
+            drop_line: None,
         };
         (frame, map, extraction)
     }
@@ -784,30 +793,43 @@ impl Sim {
 
         let ex = self.extraction.pos;
         for (id, p) in self.players.iter_mut() {
-            if self.extraction.lane == Lane::Blocked
-                && self.extraction.rattled_at.is_none()
-                && p.status == PlayerStatus::InPlay
-                && p.alt == 0
-                && !pilots.contains_key(id)
-                && inputs[id].pressed(buttons::ACTION)
-                && within(
-                    p.pos.x,
-                    p.pos.z,
-                    self.spawn_frame.origin.x,
-                    self.spawn_frame.origin.z,
-                    UNIT / 2,
-                )
-            {
-                self.extraction.rattled_at = Some(self.tick);
+            if p.status != PlayerStatus::InPlay {
+                continue;
             }
-            // Grounded only (rl#355): extraction is stepping onto the pad, and a
-            // walker sailing over it at plane speed must not scoop the win mid-air.
-            if p.status == PlayerStatus::InPlay
+            if let Some(pose) = pilots.get(id) {
+                if pose.kind == VehicleKind::Plane && inputs[id].pressed(buttons::DROP_LINE) {
+                    self.extraction.drop_line = Some(Attempt {
+                        tick: self.tick,
+                        hit: self.extraction.approaching(pose)
+                            || self
+                                .extraction
+                                .drop_line
+                                .is_some_and(|a| a.tick == self.tick && a.hit),
+                    });
+                }
+                continue;
+            }
+            if inputs[id].pressed(buttons::ACTION)
                 && p.alt == 0
                 && within(p.pos.x, p.pos.z, ex.x, ex.z, EXTRACT_RADIUS)
-                && inputs[id].pressed(buttons::ACTION)
             {
                 p.status = PlayerStatus::Extracted;
+            } else if inputs[id].pressed(buttons::RATTLE)
+                && self.extraction.lane != Lane::Absent
+                && self.extraction.rattled_at().is_none()
+            {
+                self.extraction.rattle = Some(Attempt {
+                    tick: self.tick,
+                    hit: self.extraction.lane == Lane::Blocked
+                        && p.alt == 0
+                        && within(
+                            p.pos.x,
+                            p.pos.z,
+                            self.spawn_frame.origin.x,
+                            self.spawn_frame.origin.z,
+                            UNIT / 2,
+                        ),
+                });
             }
         }
 
@@ -990,10 +1012,14 @@ impl Sim {
             gate_yaw,
             inbound,
             lane,
-            rattled_at,
+            rattle,
+            drop_line,
         } = extraction;
         h.write(&[*lane as u8]);
-        h.write(&rattled_at.unwrap_or_default().to_le_bytes());
+        for attempt in [rattle, drop_line] {
+            h.write(&attempt.map_or(0, |a| a.tick).to_le_bytes());
+            h.write(&[attempt.is_some_and(|a| a.hit) as u8]);
+        }
         h.write(&gate_yaw.to_le_bytes());
         h.write(&[*inbound as u8]);
         h.write(&pos_bytes(*pos));
@@ -1802,18 +1828,11 @@ mod tests {
     }
 
     #[test]
-    fn pilot_mask_keeps_restart_only_and_holds_cannot_refire_it() {
-        let walking = Input::new(1.0, -1.0, 0.5, buttons::ACTION | buttons::RESTART);
-        assert_eq!(
-            walking.pilot_masked(),
-            Input::new(0.0, 0.0, 0.0, buttons::RESTART),
-            "piloting: walk axes and ACTION are stripped, RESTART survives (rl#261)"
-        );
-        assert_eq!(
-            walking.pilot_masked().hold(),
-            Input::default(),
-            "a starved hold of a masked input can't re-fire RESTART"
-        );
+    fn pilot_mask_keeps_cockpit_taps_and_holds_cannot_refire_them() {
+        let taps = buttons::RESTART | buttons::DROP_LINE;
+        let walking = Input::new(1.0, -1.0, 0.5, buttons::ACTION | buttons::RATTLE | taps);
+        assert_eq!(walking.pilot_masked(), Input::new(0., 0., 0., taps));
+        assert_eq!(walking.pilot_masked().hold(), Input::default());
     }
 
     /// rl#305: the layout must land on the tile for EVERY frame draw — swept across
@@ -2237,7 +2256,8 @@ mod tests {
             gate_yaw: 0,
             inbound: false,
             lane: Lane::Absent,
-            rattled_at: None,
+            rattle: None,
+            drop_line: None,
         };
         let at = |ticks: i64| {
             let pos = Pos {
@@ -2285,8 +2305,21 @@ mod tests {
             alt: ground_at(gate) + UNIT / 10 - ground_at(pos),
             vel: velocity(0, UNIT / 5),
         };
-        let mut step = |pose, expected| {
-            host.step(&neutral_for(&host), &BTreeMap::from([(PlayerId(1), pose)]));
+        host.step(&neutral_for(&host), &BTreeMap::from([(PlayerId(1), low)]));
+        assert!(host.extraction().inbound);
+        assert_eq!(host.extraction().drop_line, None);
+        let mut step = |pose: PilotPose, expected| {
+            let pilot = PlayerId(1);
+            let mut inputs = neutral_for(&host);
+            inputs.get_mut(&pilot).unwrap().buttons = buttons::DROP_LINE;
+            host.step(&inputs, &BTreeMap::from([(pilot, pose)]));
+            assert_eq!(
+                host.extraction().drop_line,
+                (pose.kind == VehicleKind::Plane).then_some(Attempt {
+                    tick: host.tick(),
+                    hit: expected
+                })
+            );
             let bytes = host.core_snapshot().to_bytes();
             peer.apply_core_snapshot(CoreSnapshot::from_bytes(&bytes).unwrap());
             assert_eq!(peer.extraction(), host.extraction());
@@ -2320,6 +2353,24 @@ mod tests {
         step(low, true);
         step_on_foot(&mut host, &neutral_for(&peer));
         assert!(!host.extraction().inbound);
+        let mut inputs = neutral_for(&host);
+        inputs.get_mut(&PlayerId(1)).unwrap().buttons = buttons::DROP_LINE;
+        host.step(
+            &inputs,
+            &BTreeMap::from([(PlayerId(0), low), (PlayerId(1), plane)]),
+        );
+        assert!(host.extraction().inbound);
+        assert!(!host.extraction().drop_line.unwrap().hit);
+        inputs.get_mut(&PlayerId(0)).unwrap().buttons = buttons::DROP_LINE;
+        for (a, b) in [(low, plane), (plane, low)] {
+            host.step(
+                &inputs,
+                &BTreeMap::from([(PlayerId(0), a), (PlayerId(1), b)]),
+            );
+            assert!(host.extraction().drop_line.unwrap().hit);
+        }
+        host.reset();
+        assert_eq!(host.extraction().drop_line, None);
     }
 
     #[test]
@@ -2347,9 +2398,9 @@ mod tests {
         let id = PlayerId(0);
         let mut host = Sim::for_game(281, &[id], true);
         let mut peer = Sim::new(4, &[id]);
-        let pull = BTreeMap::from([(id, Input::new(0., 0., 0., buttons::ACTION))]);
+        let pull = BTreeMap::from([(id, Input::new(0., 0., 0., buttons::RATTLE))]);
         step_on_foot(&mut peer, &pull);
-        assert_eq!(peer.extraction().rattled_at, None);
+        assert_eq!(peer.extraction().rattle, None);
         let pilot = PilotPose {
             kind: VehicleKind::Plane,
             pos: host.spawn_frame.origin,
@@ -2358,10 +2409,17 @@ mod tests {
             vel: Vel::default(),
         };
         host.step(&pull, &BTreeMap::from([(id, pilot)]));
-        assert_eq!(host.extraction().rattled_at, None);
+        assert_eq!(host.extraction().rattled_at(), None);
         host.players.get_mut(&id).unwrap().alt = UNIT;
         step_on_foot(&mut host, &pull);
-        assert_eq!(host.extraction().rattled_at, None);
+        assert_eq!(host.extraction().rattled_at(), None);
+        assert_eq!(
+            host.extraction().rattle,
+            Some(Attempt {
+                tick: host.tick(),
+                hit: false
+            })
+        );
         host.players.get_mut(&id).unwrap().alt = 0;
         step_on_foot(&mut host, &pull);
         let fired = host.tick();
@@ -2381,10 +2439,10 @@ mod tests {
                 CoreSnapshot::from_bytes(&host.core_snapshot().to_bytes()).unwrap(),
             );
             assert_eq!(peer.extraction().lane, expected);
-            assert_eq!(peer.extraction().rattled_at, Some(fired));
+            assert_eq!(peer.extraction().rattled_at(), Some(fired));
         }
         host.reset();
-        assert_eq!(host.extraction().rattled_at, None);
+        assert_eq!(host.extraction().rattled_at(), None);
         assert_eq!(host.extraction().lane, Lane::Blocked);
     }
 

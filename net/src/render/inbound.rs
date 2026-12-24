@@ -173,15 +173,17 @@ pub(super) fn update_bank(
     mut commands: Commands,
 ) {
     let extraction = state.client.sim().extraction();
-    let age = extraction.rattled_at.map(|t| state.client.sim().tick() - t);
+    let age = extraction
+        .rattled_at()
+        .map(|t| state.client.sim().tick() - t);
     let (visible, transform) = &mut *ripple;
     let (bank, text, color) = &mut *bank;
     let pulse = age.filter(|&age| age < net_proto::sim::TICK_HZ);
-    if bank.heard != extraction.rattled_at {
+    if bank.heard != extraction.rattled_at() {
         for entity in &playing {
             commands.entity(entity).despawn();
         }
-        bank.heard = extraction.rattled_at;
+        bank.heard = extraction.rattled_at();
         if pulse.is_some()
             && let Some(sound) = &bank.sound
         {
@@ -201,13 +203,28 @@ pub(super) fn update_bank(
     };
     let (label, tint) = match extraction.lane {
         Lane::Absent => ("", AMBER),
-        Lane::Blocked if extraction.rattled_at.is_none() => ("  SALLY BLOCKS THE LANE  ", AMBER),
+        Lane::Blocked if extraction.rattled_at().is_none() => ("  SALLY BLOCKS THE LANE  ", AMBER),
         Lane::Blocked => ("  BANK RATTLED  /  LANE BLOCKED  ", AMBER),
         Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
         Lane::Strike => ("  PLANE STRIKE  ", Color::srgb(1., 0.38, 0.3)),
     };
-    if text.0 != label {
-        text.0 = label.to_owned();
+    let mut message = label.to_owned();
+    for (name, attempt) in [
+        ("RATTLE", extraction.rattle),
+        ("LINE", extraction.drop_line),
+    ] {
+        if let Some(a) = attempt
+            && state.client.sim().tick() - a.tick < 3 * net_proto::sim::TICK_HZ
+        {
+            if !message.is_empty() {
+                message.push('\n');
+            }
+            message.push_str(name);
+            message.push_str(if a.hit { " HIT" } else { " MISS" });
+        }
+    }
+    if text.0 != message {
+        text.0 = message;
         color.0 = tint;
     }
 }
@@ -326,10 +343,17 @@ fn a_retry_silences_the_rattle_and_rearms_it() {
         let mut snap = state.client.core_snapshot();
         snap.tick = tick;
         snap.extraction.lane = Lane::Blocked;
-        snap.extraction.rattled_at = pull;
+        snap.extraction.rattle = pull.map(|tick| net_proto::sim::Attempt { tick, hit: true });
+        snap.extraction.drop_line = pull.map(|tick| net_proto::sim::Attempt { tick, hit: false });
         state.client.apply_core_snapshot(snap);
         app.update();
         let world = app.world_mut();
+        let label = world
+            .query_filtered::<&Text, With<Bank>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(label.contains("RATTLE HIT"), pull.is_some());
+        assert_eq!(label.contains("LINE MISS"), pull.is_some());
         let mut sounds = world.query_filtered::<Entity, With<AudioPlayer>>();
         let players = sounds.iter(world).collect::<Vec<_>>();
         assert_eq!(players.len(), usize::from(pull.is_some()));

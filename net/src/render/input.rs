@@ -231,6 +231,7 @@ fn dispatch(
         pending.forward = forward.clamp(-1., 1.);
         pending.strafe = (-strafe).clamp(-1., 1.);
         pending.action |= held(Extract);
+        pending.rattle |= row(Extract).just_pressed(keys, mouse, pads);
         pending.sprint |= held(Sprint);
         pending.jump |= held(Jump);
         pending.slide |= held(Slide);
@@ -264,6 +265,7 @@ fn dispatch(
     };
     match ctx {
         GcrContext::Plane => {
+            pending.drop_line |= row(DropLine).just_pressed(keys, mouse, pads);
             flight.left = stick(PlaneAttitude);
             flight.mouse = motion(PlaneAttitude) * FLIGHT_MOUSE_SENS;
             flight.rt = analog(PlaneThrottle);
@@ -355,7 +357,7 @@ mod tests {
             [Glyph::Label("R3")]
         );
         assert_eq!(
-            glyphs(OnFoot, KeyboardMouse, "Extract"),
+            glyphs(OnFoot, KeyboardMouse, "Rattle / extract"),
             [Glyph::Label("MMB")]
         );
         for ctx in [Menu, OnFoot, Plane, Ship] {
@@ -408,6 +410,55 @@ mod tests {
             assert_eq!(foot.slide, !rebound);
             assert_eq!(foot.strafe, if rebound { 0. } else { -1. });
             assert_eq!(foot.forward, if rebound { 1. } else { 0. });
+        }
+    }
+
+    #[test]
+    fn rescue_rebinds_and_only_fires_on_the_press() {
+        let mut rows = BINDINGS;
+        for (ctx, action, label) in [
+            (Plane, DropLine, "Drop line"),
+            (OnFoot, Extract, "Rattle / extract"),
+        ] {
+            change(&mut rows, action).pad.buttons = &[PadButton::DpadRight];
+            let line = legend_for(&rows, ctx, Pad)
+                .into_iter()
+                .find(|l| l.label == label)
+                .unwrap();
+            assert_eq!(line.glyphs, [Glyph::Label("D-right")]);
+            for pad in [true, false] {
+                let mut world = World::new();
+                let mut gp = Gamepad::default();
+                let mut mouse = ButtonInput::default();
+                if pad {
+                    gp.digital_mut().press(GamepadButton::DPadRight);
+                } else {
+                    mouse.press(MouseButton::Left);
+                }
+                let id = world.spawn(gp).id();
+                let mut state = SystemState::<Query<&Gamepad>>::new(&mut world);
+                for first in [true, false] {
+                    let mut pending = PendingInput::default();
+                    dispatch(
+                        &rows,
+                        ctx,
+                        &default(),
+                        &mouse,
+                        &state.get(&world).unwrap(),
+                        Vec2::ZERO,
+                        0.,
+                        &mut pending,
+                        &mut default(),
+                    );
+                    assert_eq!(
+                        (pending.rattle, pending.drop_line),
+                        (first && ctx == OnFoot, first && ctx == Plane)
+                    );
+                    assert_eq!(pending.action, ctx == OnFoot);
+                    world.get_mut::<Gamepad>(id).unwrap().digital_mut().clear();
+                    mouse.clear();
+                }
+            }
         }
     }
 
