@@ -31,15 +31,24 @@ the controls for the current role.
 A hit sends the line through the forks at the projected crossing time.
 At the green post, hold **Rattle / extract** (left mouse or right trigger)
 on foot. A waiting runner can catch as soon as the line arrives. A runner
-who gets there later has until the 12-second countdown ends. Stay on the
+who gets there later has until the 30-second countdown ends. Stay on the
 ground within about 5.7 cm of the post. Flying over it cannot finish the
 round.
 
-Alone, pull the rattle, board the plane and make the same drop. Brake,
-exit and sprint back to the post. Allow room to land because you keep
-the plane’s momentum in the air. A missed drop leaves a delivered line
-in place. **LINE IN USE** means a second accurate drop cannot extend
-the countdown. After **LINE EXPIRED**, make another pass.
+In a pair, sprint for the green post as soon as you pull the rattle.
+The run takes about 33 seconds. If the line arrives six seconds after the
+pull, you have about three seconds to correct course. The pilot should
+watch for **CENTRE LANE CLEAR** before flying low.
+
+Alone, pull the rattle, board the plane and make the same drop.
+**LINE HIT** confirms the drop. Check the lane too. A plane strike
+still ends the round. Keep the green post in sight as you brake,
+exit and sprint toward it. Allow room to land because you keep
+the plane’s momentum in the air.
+
+A missed drop leaves a delivered line in place. **LINE IN USE** means
+a second accurate drop cannot extend the countdown. After **LINE EXPIRED**,
+make another pass.
 
 ## Drawing Sally away
 

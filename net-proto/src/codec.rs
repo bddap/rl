@@ -14,9 +14,8 @@ use crate::sim::PlayerId;
 use crate::snapshot::CoreSnapshot;
 use crate::vehicles::VehicleFrame;
 
-// Bumped on every wire-format change: peers on different formats refuse each other at
-// the ALPN instead of mis-framing.
-pub const ALPN: &[u8] = b"giant-crab-rescue/hostauth/32";
+// Peers must agree on wire format and shared rules such as line expiry.
+pub const ALPN: &[u8] = b"giant-crab-rescue/hostauth/33";
 
 /// Hard cap every receiver enforces on a decoded frame body — the codec-level bound
 /// both the reliable stream's length prefix and the datagram fragment count obey.

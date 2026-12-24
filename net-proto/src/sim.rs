@@ -548,7 +548,8 @@ impl ExtractionPoint {
         }
     }
 
-    pub const LINE_TICKS: u64 = 12 * TICK_HZ;
+    // A runner needs about 33 seconds from the bank. The low pass takes about six.
+    pub const LINE_TICKS: u64 = 30 * TICK_HZ;
     pub(crate) const FORECAST: u64 = TICK_HZ * 3 / 2;
 
     pub fn line_age(self, tick: u64) -> Option<u64> {
@@ -2093,6 +2094,28 @@ mod tests {
         release(&mut sim, 4);
         assert!(!sim.extraction.line_open(sim.tick));
         assert_eq!(sim.extraction.line_arrival, Some(sim.tick + 4));
+    }
+
+    #[test]
+    fn the_runner_can_sprint_from_the_rattle_to_an_early_line() {
+        let runner = PlayerId(1);
+        let mut sim = Sim::for_game(1234, &players(2), true);
+        let mut input = neutral_for(&sim);
+        input.get_mut(&runner).unwrap().buttons = buttons::RATTLE;
+        step_on_foot(&mut sim, &input);
+        assert_eq!(sim.extraction.rattled_at(), Some(sim.tick));
+        input.insert(
+            runner,
+            Input::new(0., 1., 0., buttons::SPRINT | buttons::ACTION),
+        );
+        for _ in 0..6 * TICK_HZ {
+            step_on_foot(&mut sim, &input);
+        }
+        sim.extraction.line_arrival = Some(sim.tick);
+        for _ in 0..29 * TICK_HZ {
+            step_on_foot(&mut sim, &input);
+        }
+        assert_eq!(sim.outcome, Outcome::Extracted);
     }
 
     #[test]

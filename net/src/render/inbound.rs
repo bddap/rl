@@ -441,7 +441,7 @@ fn the_last_second_cannot_promise_a_second_delivery() {
     }
     check(
         &sim,
-        "LINE HIT\nGREEN POST   12s\nOn foot, hold Rattle / extract",
+        "LINE HIT\nGREEN POST   30s\nOn foot, hold Rattle / extract",
     );
     for _ in 0..ExtractionPoint::LINE_TICKS - 2 {
         sim.step(&idle, &pilots);
