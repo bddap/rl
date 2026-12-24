@@ -7,6 +7,18 @@ use bevy_rapier3d::rapier::parry::{
 
 pub(crate) struct TerrainContacts;
 
+struct PlaneWorkspace;
+
+impl WorkspaceData for PlaneWorkspace {
+    fn as_typed_workspace_data(&self) -> TypedWorkspaceData<'_> {
+        TypedWorkspaceData::Custom
+    }
+
+    fn clone_dyn(&self) -> Box<dyn WorkspaceData> {
+        Box::new(Self)
+    }
+}
+
 macro_rules! delegate {
     ($name:ident($($arg:ident: $ty:ty),*) -> $out:ty) => {
         fn $name(&self, $($arg:$ty),*) -> Result<$out, Unsupported> {
@@ -105,14 +117,23 @@ impl PersistentQueryDispatcher<ContactManifoldData, ContactData> for TerrainCont
         if let (Some(field), Some(hull)) = (ground.as_heightfield(), body.as_convex_polyhedron())
             && let Some(planes) = planes(field, &at, hull, prediction)
         {
-            if workspace.take().is_some() {
+            let from_triangles = workspace
+                .take()
+                .is_some_and(|w| !w.0.is::<PlaneWorkspace>());
+            if from_triangles {
                 out.clear();
+            }
+            // Rapier uses workspace presence to rebuild graph slots, including
+            // on the step that discards the last extra manifold.
+            if from_triangles || out.len() > 1 || planes.len() > 1 {
+                *workspace = Some(PlaneWorkspace.into());
             }
             out.resize_with(planes.len(), ContactManifold::new);
             for (m, (origin, normal)) in out.iter_mut().zip(planes) {
                 let previous = if flipped { m.local_n2 } else { m.local_n1 };
                 if previous != normal {
-                    *m = ContactManifold::new();
+                    // The solver still owns the graph slot in m.data.
+                    m.points.clear();
                 }
                 let old = std::mem::take(&mut m.points);
                 let inward = at.rotation.inverse() * -normal;
@@ -165,13 +186,19 @@ mod tests {
             Vector::new(0., 0.01, 0.005),
         ])
         .unwrap();
-        let mut contacts = vec![];
+        let mut contacts: Vec<ContactManifold> = vec![];
         let mut workspace = None;
         for (offset, rises) in [
             (-0.0625, &[4.][..]),
             (0., &[4., 5.][..]),
+            (0., &[4., 5.][..]),
             (0.0625, &[5.][..]),
+            (0., &[4., 5.][..]),
+            (-0.0625, &[4.][..]),
+            (-0.0625, &[4.][..]),
         ] {
+            let composite = contacts.len() > 1 || rises.len() > 1;
+            let previous = contacts.first().map(|m| m.local_n1);
             let at = grid.place(centre + bevy::prelude::Vec2::X * offset, -0.0005);
             TerrainContacts
                 .contact_manifolds(
@@ -184,6 +211,22 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(contacts.len(), rises.len());
+            assert_eq!(workspace.is_some(), composite);
+            if let Some(normal) = previous {
+                assert_eq!(contacts[0].data.normal, normal);
+                let expected = if normal == contacts[0].local_n1 {
+                    1.
+                } else {
+                    0.
+                };
+                for point in &contacts[0].points {
+                    assert_eq!(point.data.impulse, expected);
+                }
+            }
+            contacts[0].data.normal = contacts[0].local_n1;
+            for point in &mut contacts[0].points {
+                point.data.impulse = 1.;
+            }
             for &rise in rises {
                 let expected = Vector::new(-rise, 30., 0.).normalize();
                 let face = contacts
