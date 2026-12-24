@@ -30,8 +30,9 @@ adjacent height samples 30 m apart on the triangles touching the seam.
 
 ## Replay protocol
 
-Use revision `0cb5ef648d940d3c0f8e4053a73fb1ceb33c045c` in the project
-shell, release profile, default crab-world features. Terrain SHA-256
+Use the first revision printed by
+`git log --reverse -S '## Seam sweep' --format=%H -- docs/hills.md`.
+Use the project shell, release profile and default crab-world features. Terrain SHA-256
 `1076f9781b804b48034c8dd2415382e9f3fe47c983022d2911cabb476907d326`.
 Use the [licensed setup](policy.md) and the following pins for every row.
 
@@ -70,6 +71,24 @@ The measurement used a temporary headless probe. To repeat it with the
    drops below −5 mm at any tick. Check each vertex against the terrain
    at its own X and Z. Keep smaller full burials visible in the report.
 
+## Seam sweep
+
+Use the game dispatcher as in `terrain::tests::probe_contacts`. At F, G,
+B, S and T, align +Y to the lower-X face normal. Sweep each of the 61
+hulls through all pairs of yaw and pitch from 0° to 345° in 15° steps.
+Use the rotation product alignment × yaw × pitch. Place the lowest support along
+that normal at the centre plus (10, −7) mm in XZ times each integer from
+−4 through 3. Translate vertically until the least signed vertex distance
+to either supporting plane is −0.5 mm. B has two grades. The other four
+sites have one plane each. Request 2 mm prediction and compare every
+penetrating manifold (or the closest prediction) with its best matching
+face normal.
+
+Each site had 281,088 queries, no missed predictions and minimum normal
+dot above 0.9999. Maximum depths in mm were F 0.5305, G 0.5306,
+B 0.5023, S 0.5302 and T 0.5300. On `b7a2d71` the same sweep missed
+689 predictions and reported up to 1.735 m depth on T.
+
 ## Results
 
 The actor passed **12 of 30** starts. Only the level crossing passed all
@@ -79,41 +98,34 @@ the failed legs before testing H.
 Each triple follows the offset order above. Distances are millimetres,
 rounded after scoring. Progress and ΔZ are final displacements. Arrival
 is the first qualifying tick (divide by 64 for seconds). A dash means no
-arrival. The star marks a later fall that invalidated an arrival. Zero
-shows signed progress under zero action.
+arrival. Zero shows signed progress under zero action.
 
 | Leg and heading | Progress | Slip | ΔZ | Arrival | Pass | Zero |
 | --- | --- | --- | --- | --- | ---: | --- |
 | F +X | 511/511/524 | 10/10/10 | 123/123/97 | 401/401/373 | 3/3 | 0/0/0 |
 | F −X | 516/516/516 | 10/10/10 | −84/−84/−84 | 399/399/399 | 3/3 | 0/0/0 |
-| G +X | 439/453/422 | 10/9/9 | −2/−46/−82 | 469/427/477 | 3/3 | −1/−1/−1 |
-| G −X | 241/177/210 | 9/13/13 | 49/56/59 | –/–/– | 0/3 | 1/1/1 |
-| B +X | 155/128/148 | 10/11/9 | −28/−57/−42 | –/–/– | 0/3 | −3/−3/−3 |
-| B −X | 416/395/414 | 8/7/7 | 70/34/55 | 488/–/487 | 2/3 | 2/2/2 |
-| S +X | −161/−141/−179 | 161/142/179 | 52/57/52 | –/–/– | 0/3 | −6/−6/−6 |
-| S −X | 266/552/651 | 24/26/13 | −54/−119/−56 | –/367/367* | 1/3 | 7/7/6 |
-| T +X | 449/479/392 | 6/5/5 | −472/−514/−677 | –/–/– | 0/3 | 0/0/0 |
-| T −X | 166/162/1 | 87/100/31 | −627/−638/−167 | –/–/– | 0/3 | 0/0/0 |
+| G +X | 426/402/425 | 9/10/8 | −93/−107/−77 | 476/511/477 | 3/3 | −1/−1/−1 |
+| G −X | 215/267/265 | 10/7/10 | 61/48/39 | –/–/– | 0/3 | 1/1/1 |
+| B +X | 124/137/129 | 14/14/14 | −111/−82/−82 | –/–/– | 0/3 | −3/−3/−3 |
+| B −X | 386/509/374 | 11/29/12 | −85/−94/−60 | –/352/– | 1/3 | 4/4/4 |
+| S +X | −172/−159/−159 | 172/159/159 | 56/59/59 | –/–/– | 0/3 | −9/−9/−9 |
+| S −X | 200/675/700 | 29/15/15 | 14/−190/−174 | –/277/272 | 2/3 | 11/11/11 |
+| T +X | 445/498/411 | 6/5/6 | −644/−493/−433 | –/–/– | 0/3 | 0/0/0 |
+| T −X | 211/137/247 | 30/25/135 | −509/−451/−508 | –/–/– | 0/3 | 0/0/0 |
 
 ### Why crossings failed
 
 * **Pace.** G downhill and B uphill stayed upright but never reached
-  400 mm. B downhill tilted past 45° once in each run and recovered in
-  3/4/3 ticks. The centre start ran out of time 5 mm short.
-* **Overturns.** S uphill fell at ticks 60/63/60 and never recovered.
-  S downhill fell twice per start. First recoveries took 5/6/5 ticks.
-  The centre recovered again in one tick. The outer two fell at ticks
-  97 and 481 and stayed down through the deadline. Counting distance
-  alone would have credited the last one.
-* **Downhill drift.** T +X stayed upright but left the corridor. Even the
-  two runs that covered the distance missed the lane. T −X fell once
-  per start. The first two recovered in 40 and 32 ticks but lost ground
-  and missed the lane. The third fell at tick 10 and never recovered.
-  Zero action drifted less than 7.4 mm downhill on T.
+  400 mm. B downhill fell once on each run and recovered in 5/23/5
+  ticks. Only the centre start reached the target.
+* **Overturns.** S uphill fell at tick 58 on all three starts and never
+  recovered. S downhill recovered in 17/16/16 ticks. The first start
+  fell again at tick 105 and stayed down. Both other starts crossed in
+  the corridor before drifting out of it.
+* **Downhill drift.** T +X stayed upright and covered the distance but
+  left the corridor. T −X fell once per start, recovered in 11/9/40
+  ticks and missed both distance and lane.
 
-There were no other falls. All 30,720 physics steps had finite poses and
-zero excess beyond the joint tolerance. T +X had two ticks (4 and 5) per driven
-start with a fully buried hull, at worst 1.892 mm below terrain. All other
-runs had none. No run breached the 5 mm bound. The zero controls show
-that passive sliding alone cannot explain the misses. These checks do
-not exclude a contribution from shallow contact errors on the traverse.
+All 30,720 physics steps had finite poses, zero excess beyond the joint
+tolerance and no fully buried hull. The zero controls show that passive
+sliding alone cannot explain the misses.

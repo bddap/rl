@@ -439,6 +439,19 @@ mod tests {
             &[Vec2::new(-2768., -1868.), Vec2::new(-2760., -1860.)],
         );
         crate::terrain::tests::probe_slope(&carapace);
+        for (x, z, dx, dz) in [
+            (-1035., -1710., 1., 0.),
+            (-75., -1050., 8., 0.),
+            (-1515., -240., 0., 7.),
+        ] {
+            probe_contacts(
+                TerrainGrid::gcr(),
+                30.,
+                &carapace,
+                Vec3::new(-dx, 30., -dz).normalize(),
+                &[Vec2::new(x, z)],
+            );
+        }
     }
 
     #[test]
