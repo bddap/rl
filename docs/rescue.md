@@ -7,7 +7,7 @@ safe approach by making a racket on the wrong side of the path.
 
 This is the design for #448 and #452. The forked gate, approach warning and
 [diversion with Sally](policy.md#install-sally-for-the-native-game) are playable.
-The plane can drop a line. The catch, shelter and tide are proposals.
+The drop and catch are playable. The shelter and tide are proposals.
 
 ## Reading a pass
 
@@ -25,6 +25,21 @@ press. Both players see **LINE HIT** for a path through
 the forks or **LINE MISS** otherwise. Holding the button through a turn
 does not retry. The ship cannot drop a line. Hold Tab or Back to see
 the controls for the current role.
+
+## Catching the line
+
+A hit sends the line through the forks at the projected crossing time.
+At the green post, hold **Rattle / extract** (left mouse or right trigger)
+on foot. A waiting runner can catch as soon as the line arrives. A runner
+who gets there later has until the 12-second countdown ends. Stay on the
+ground within about 5.7 cm of the post. Flying over it cannot finish the
+round.
+
+Alone, pull the rattle, board the plane and make the same drop. Brake,
+exit and sprint back to the post. Allow room to land because you keep
+the plane’s momentum in the air. A missed drop leaves a delivered line
+in place. **LINE IN USE** means a second accurate drop cannot extend
+the countdown. After **LINE EXPIRED**, make another pass.
 
 ## Drawing Sally away
 

@@ -92,6 +92,13 @@ impl CoreSnapshot {
             }
         }
 
+        out.extend_from_slice(
+            &self
+                .extraction
+                .line_arrival
+                .unwrap_or_default()
+                .to_le_bytes(),
+        );
         out.push(self.outcome.tag());
 
         out.extend_from_slice(&(self.roster.len() as u32).to_le_bytes());
@@ -175,6 +182,11 @@ impl CoreSnapshot {
         if lane == Lane::Absent && rattle.is_some_and(|a| a.hit) {
             return Err(SnapshotDecodeError::BadTag);
         }
+        let line_arrival = match u64::from_le_bytes(r.take()?) {
+            0 => None,
+            t if t <= tick.saturating_add(ExtractionPoint::FORECAST) => Some(t),
+            _ => return Err(SnapshotDecodeError::BadTag),
+        };
         let outcome = Outcome::from_tag(r.byte()?).ok_or(SnapshotDecodeError::BadTag)?;
 
         let n_roster = u32::from_le_bytes(r.take::<4>()?) as usize;
@@ -203,6 +215,7 @@ impl CoreSnapshot {
                 lane,
                 rattle,
                 drop_line,
+                line_arrival,
             },
             outcome,
             roster,
@@ -258,6 +271,16 @@ mod tests {
     fn bytes_roundtrip_is_exact() {
         let snap = sample();
         assert_eq!(CoreSnapshot::from_bytes(&snap.to_bytes()).unwrap(), snap);
+    }
+
+    #[test]
+    fn line_cannot_arrive_beyond_the_forecast() {
+        let mut snap = sample();
+        snap.extraction.line_arrival = Some(snap.tick + ExtractionPoint::FORECAST + 1);
+        assert_eq!(
+            CoreSnapshot::from_bytes(&snap.to_bytes()),
+            Err(SnapshotDecodeError::BadTag)
+        );
     }
 
     #[test]

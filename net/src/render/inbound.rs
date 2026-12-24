@@ -1,6 +1,6 @@
 use super::{driver::GameState, *};
 use bevy::audio::PlaybackSettings;
-use net_proto::sim::{ExtractionPoint, Lane, UNIT, ground_at};
+use net_proto::sim::{ExtractionPoint, Lane, TICK_HZ, UNIT, ground_at};
 
 #[derive(Component)]
 pub(super) struct Gate;
@@ -201,26 +201,49 @@ pub(super) fn update_bank(
     } else {
         Visibility::Hidden
     };
-    let (label, tint) = match extraction.lane {
+    let (label, mut tint) = match extraction.lane {
         Lane::Absent => ("", AMBER),
         Lane::Blocked if extraction.rattled_at().is_none() => ("  SALLY BLOCKS THE LANE  ", AMBER),
         Lane::Blocked => ("  BANK RATTLED  /  LANE BLOCKED  ", AMBER),
         Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
         Lane::Strike => ("  PLANE STRIKE  ", Color::srgb(1., 0.38, 0.3)),
     };
+    let sim = state.client.sim();
+    let tick = sim.tick();
     let mut message = label.to_owned();
-    for (name, attempt) in [
-        ("RATTLE", extraction.rattle),
-        ("LINE", extraction.drop_line),
-    ] {
-        if let Some(a) = attempt
-            && state.client.sim().tick() - a.tick < 3 * net_proto::sim::TICK_HZ
-        {
-            if !message.is_empty() {
-                message.push('\n');
-            }
-            message.push_str(name);
-            message.push_str(if a.hit { " HIT" } else { " MISS" });
+    let mut append = |line: &str| {
+        if !message.is_empty() {
+            message.push('\n');
+        }
+        message.push_str(line);
+    };
+    let recent = |a: &net_proto::sim::Attempt| tick - a.tick < 3 * TICK_HZ;
+    if let Some(a) = extraction.rattle.filter(recent) {
+        append(if a.hit { "RATTLE HIT" } else { "! RATTLE MISS" });
+    }
+    if let Some(a) = extraction.drop_line.filter(recent) {
+        if !a.hit {
+            append("! LINE MISS !");
+            tint = Color::srgb(1., 0.5, 0.3);
+        } else if !extraction.line_open(a.tick) {
+            append("LINE HIT");
+        } else if extraction.line_open(tick) {
+            append("LINE IN USE");
+        }
+    }
+    if let Some(age) = extraction.line_age(tick) {
+        if sim.outcome() == Outcome::Extracted {
+            append("LINE CAUGHT");
+        } else if extraction.line_open(tick) {
+            let seconds = (ExtractionPoint::LINE_TICKS - age).div_ceil(TICK_HZ);
+            let action =
+                controls::context_binding(&controls::BINDINGS, GcrContext::OnFoot, Action::Extract);
+            append(&format!(
+                "GREEN POST   {seconds}s\nOn foot, hold {}",
+                action.label
+            ));
+        } else if age < ExtractionPoint::LINE_TICKS + 3 * TICK_HZ {
+            append("LINE EXPIRED");
         }
     }
     if text.0 != message {
@@ -265,23 +288,13 @@ pub(super) fn update(
     }
 }
 
-#[test]
-fn solo_warning_sounds_once_cancels_and_rearms() {
+#[cfg(test)]
+fn inbound_plane(sim: &net_proto::sim::Sim, me: PlayerId) -> net_proto::sim::PilotPose {
     use crab_world::vehicle::VehicleKind;
-    use net_proto::sim::{PilotPose, Sim, Vel};
-
-    let me = PlayerId(0);
-    let mut sim = Sim::new(7, &[me]);
-    let mut app = App::new();
-    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
-    app.init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .init_resource::<Assets<AudioSource>>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, update);
+    use net_proto::sim::{PilotPose, Vel};
     let pos = sim.player(me).unwrap().pos();
     let gate = sim.extraction().gate();
-    let plane = PilotPose {
+    PilotPose {
         kind: VehicleKind::Plane,
         pos,
         yaw: sim.player(me).unwrap().yaw(),
@@ -291,7 +304,71 @@ fn solo_warning_sounds_once_cancels_and_rearms() {
             y: 0,
             z: (gate.z - pos.z) / 30,
         },
+    }
+}
+
+#[test]
+fn the_last_second_cannot_promise_a_second_delivery() {
+    let me = PlayerId(0);
+    let mut sim = net_proto::sim::Sim::new(7, &[me]);
+    let mut app = App::new();
+    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_systems(Startup, spawn)
+        .add_systems(Update, update_bank);
+    let plane = inbound_plane(&sim, me);
+    let release = BTreeMap::from([(me, Input::new(0., 0., 0., buttons::DROP_LINE))]);
+    let pilots = BTreeMap::from([(me, plane)]);
+    sim.step(&release, &pilots);
+    let idle = BTreeMap::from([(me, Input::default())]);
+    let mut check = |sim: &net_proto::sim::Sim, expected: &str| {
+        app.world_mut()
+            .non_send_mut::<GameState>()
+            .client
+            .apply_core_snapshot(sim.core_snapshot());
+        app.update();
+        let world = app.world_mut();
+        let label = world
+            .query_filtered::<&Text, With<Bank>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(label.0, expected);
     };
+    check(&sim, "LINE HIT");
+    while !sim.extraction().line_open(sim.tick()) {
+        sim.step(&idle, &pilots);
+        assert!(sim.tick() <= 46);
+    }
+    check(
+        &sim,
+        "LINE HIT\nGREEN POST   12s\nOn foot, hold Rattle / extract",
+    );
+    for _ in 0..ExtractionPoint::LINE_TICKS - 2 {
+        sim.step(&idle, &pilots);
+    }
+    sim.step(&release, &pilots);
+    check(
+        &sim,
+        "LINE IN USE\nGREEN POST   1s\nOn foot, hold Rattle / extract",
+    );
+    sim.step(&idle, &pilots);
+    check(&sim, "LINE EXPIRED");
+}
+
+#[test]
+fn solo_warning_sounds_once_cancels_and_rearms() {
+    use net_proto::sim::{Sim, Vel};
+    let me = PlayerId(0);
+    let mut sim = Sim::new(7, &[me]);
+    let mut app = App::new();
+    driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<AudioSource>>()
+        .add_systems(Startup, spawn)
+        .add_systems(Update, update);
+    let plane = inbound_plane(&sim, me);
     let mut previous = None;
     for inbound in [false, true, true, false, true] {
         let mut pose = plane;

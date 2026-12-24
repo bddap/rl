@@ -526,6 +526,7 @@ pub struct ExtractionPoint {
     pub lane: Lane,
     pub rattle: Option<Attempt>,
     pub drop_line: Option<Attempt>,
+    pub(crate) line_arrival: Option<u64>,
 }
 
 impl ExtractionPoint {
@@ -548,9 +549,21 @@ impl ExtractionPoint {
         }
     }
 
-    fn approaching(self, plane: &PilotPose) -> bool {
+    pub const LINE_TICKS: u64 = 12 * TICK_HZ;
+    pub(crate) const FORECAST: u64 = TICK_HZ * 3 / 2;
+
+    pub fn line_age(self, tick: u64) -> Option<u64> {
+        tick.checked_sub(self.line_arrival?)
+    }
+
+    pub fn line_open(self, tick: u64) -> bool {
+        self.line_age(tick)
+            .is_some_and(|age| age < Self::LINE_TICKS)
+    }
+
+    fn crossing_ticks(self, plane: &PilotPose) -> Option<u64> {
         if plane.kind != VehicleKind::Plane {
-            return false;
+            return None;
         }
         let gate = self.gate();
         let (x, z) = rotate(
@@ -559,13 +572,14 @@ impl ExtractionPoint {
             -i32::from(self.gate_yaw),
         );
         let (vx, vz) = rotate(plane.vel.x, plane.vel.z, -i32::from(self.gate_yaw));
-        if z >= 0 || vz <= 0 || -z > vz * (TICK_HZ as i64 * 3 / 2) {
-            return false;
+        if z >= 0 || vz <= 0 || -z > vz * Self::FORECAST as i64 {
+            return None;
         }
         // Compare at the fractional crossing tick (-z / vz), even on a fast pass.
         let y = ground_at(plane.pos) + plane.alt - ground_at(gate);
-        (x * vz - z * vx).abs() <= Self::HALF_WIDTH * vz
-            && (0..=Self::HEIGHT * vz).contains(&(y * vz - z * plane.vel.y))
+        let through = (x * vz - z * vx).abs() <= Self::HALF_WIDTH * vz
+            && (0..=Self::HEIGHT * vz).contains(&(y * vz - z * plane.vel.y));
+        through.then(|| (-z as u64).div_ceil(vz as u64))
     }
 
     pub fn pos(self) -> Pos {
@@ -721,6 +735,7 @@ impl Sim {
             },
             rattle: None,
             drop_line: None,
+            line_arrival: None,
         };
         (frame, map, extraction)
     }
@@ -798,9 +813,22 @@ impl Sim {
             }
             if let Some(pose) = pilots.get(id) {
                 if pose.kind == VehicleKind::Plane && inputs[id].pressed(buttons::DROP_LINE) {
+                    let crossing = self.extraction.crossing_ticks(pose);
+                    if let Some(delay) = crossing
+                        && !self.extraction.line_open(self.tick)
+                    {
+                        let arrival = self.tick + delay;
+                        // A second pilot can beat a pending delivery, never postpone it.
+                        self.extraction.line_arrival = Some(
+                            self.extraction
+                                .line_arrival
+                                .filter(|&t| t > self.tick)
+                                .map_or(arrival, |t| t.min(arrival)),
+                        );
+                    }
                     self.extraction.drop_line = Some(Attempt {
                         tick: self.tick,
-                        hit: self.extraction.approaching(pose)
+                        hit: crossing.is_some()
                             || self
                                 .extraction
                                 .drop_line
@@ -810,6 +838,7 @@ impl Sim {
                 continue;
             }
             if inputs[id].pressed(buttons::ACTION)
+                && self.extraction.line_open(self.tick)
                 && p.alt == 0
                 && within(p.pos.x, p.pos.z, ex.x, ex.z, EXTRACT_RADIUS)
             {
@@ -835,9 +864,9 @@ impl Sim {
 
         self.outcome = self.settle_outcome();
         self.extraction.inbound = self.outcome == Outcome::Ongoing
-            && pilots
-                .iter()
-                .any(|(id, pose)| self.has_player(*id) && self.extraction.approaching(pose));
+            && pilots.iter().any(|(id, pose)| {
+                self.has_player(*id) && self.extraction.crossing_ticks(pose).is_some()
+            });
         false
     }
 
@@ -1014,7 +1043,9 @@ impl Sim {
             lane,
             rattle,
             drop_line,
+            line_arrival,
         } = extraction;
+        h.write(&line_arrival.unwrap_or_default().to_le_bytes());
         h.write(&[*lane as u8]);
         for attempt in [rattle, drop_line] {
             h.write(&attempt.map_or(0, |a| a.tick).to_le_bytes());
@@ -1130,6 +1161,7 @@ mod tests {
 
     /// Put player 0 on the pad and extract, deciding the round.
     fn extract(sim: &mut Sim) {
+        sim.extraction.line_arrival = Some(sim.tick + 1);
         sim.players.get_mut(&PlayerId(0)).unwrap().pos = sim.extraction.pos;
         let mut inputs = neutral_for(sim);
         inputs.insert(PlayerId(0), Input::new(0.0, 0.0, 0.0, buttons::ACTION));
@@ -1776,6 +1808,7 @@ mod tests {
             },
         )]);
         sim.step(&neutral_for(&sim), &pilots);
+        sim.extraction.line_arrival = Some(sim.tick + 1);
         let mut action = neutral_for(&sim);
         action.insert(PlayerId(0), Input::new(0.0, 0.0, 0.0, buttons::ACTION));
         assert!(
@@ -1969,43 +2002,135 @@ mod tests {
     }
 
     #[test]
-    fn reaching_extraction_with_action_wins() {
-        let mut sim = Sim::new(0, &players(1));
-        let ex = sim.extraction().pos();
-        let route = [ex];
-        let mut wp = 0usize;
-        let mut won = false;
-        for _ in 0..4000 {
-            let p = sim.player(PlayerId(0)).unwrap();
-            if p.status() != PlayerStatus::InPlay {
-                break;
-            }
-            let pp = p.pos();
-            if wp < route.len() - 1 && within(pp.x, pp.z, route[wp].x, route[wp].z, UNIT) {
-                wp += 1;
-            }
-            let target = route[wp];
-            let want_yaw = trig::atan2_turns(target.x - pp.x, target.z - pp.z);
-            let delta = trig::wrap_turns(want_yaw - p.yaw());
-            let look = if delta == 0 {
-                0.0
-            } else if delta < trig::TURN / 2 {
-                1.0
-            } else {
-                -1.0
+    fn fast_line_crosses_between_ticks_at_both_forks_and_the_height_limit() {
+        let mut sim = Sim::new(0, &players(2));
+        sim.extraction.gate_yaw = 0;
+        let gate = sim.extraction.gate();
+        let pilot = PlayerId(1);
+        let runner = PlayerId(0);
+        let width = ExtractionPoint::HALF_WIDTH;
+        let height = ExtractionPoint::HEIGHT;
+        for (x, y, hit) in [
+            (-width - 1, height, false),
+            (-width, height, true),
+            (width, height, true),
+            (width + 1, height, false),
+            (0, height + 1, false),
+            (0, 0, true),
+            (0, -1, false),
+        ] {
+            let mut host = sim.clone();
+            // At 9 m/s the centre crosses after 1.5 ticks.
+            let pos = Pos {
+                x: gate.x + x - 1500,
+                z: gate.z - 45000,
             };
-            let mut inp = BTreeMap::new();
-            inp.insert(PlayerId(0), Input::new(0.0, 1.0, look, buttons::ACTION));
-            step_on_foot(&mut sim, &inp);
-            if sim.outcome() == Outcome::Extracted {
-                won = true;
-                break;
-            }
+            let pose = PilotPose {
+                kind: VehicleKind::Plane,
+                pos,
+                yaw: 0,
+                alt: ground_at(gate) + y + 1500 - ground_at(pos),
+                vel: Vel {
+                    x: 1000,
+                    y: -1000,
+                    z: 30000,
+                },
+            };
+            let mut input = neutral_for(&host);
+            input.get_mut(&pilot).unwrap().buttons = buttons::DROP_LINE;
+            input.get_mut(&runner).unwrap().buttons = buttons::ACTION;
+            host.players.get_mut(&runner).unwrap().pos = host.extraction.pos;
+            host.step(&input, &BTreeMap::from([(pilot, pose)]));
+            assert_eq!(host.extraction.drop_line.unwrap().hit, hit);
+            assert_eq!(host.outcome, Outcome::Ongoing);
+            let mut departed = pose;
+            departed.pos.z += 60000;
+            host.step(&input, &BTreeMap::from([(pilot, departed)]));
+            assert!(!host.extraction.drop_line.unwrap().hit);
+            assert_eq!(host.outcome, Outcome::Ongoing);
+            let bytes = host.core_snapshot().to_bytes();
+            let mut peer = sim.clone();
+            peer.apply_core_snapshot(CoreSnapshot::from_bytes(&bytes).unwrap());
+            step_on_foot(&mut peer, &input);
+            assert_eq!(peer.outcome == Outcome::Extracted, hit);
         }
-        assert!(
-            won,
-            "a player who reaches the point and holds ACTION should extract"
+    }
+
+    #[test]
+    fn a_second_pass_cannot_delay_or_extend_the_line() {
+        let mut sim = Sim::new(7, &players(1));
+        sim.extraction.gate_yaw = 0;
+        let gate = sim.extraction.gate();
+        let id = PlayerId(0);
+        let input = BTreeMap::from([(id, Input::new(0., 0., 0., buttons::DROP_LINE))]);
+        let release = |sim: &mut Sim, ticks: i64| {
+            let pos = Pos {
+                x: gate.x,
+                z: gate.z - ticks * UNIT / 5,
+            };
+            let plane = PilotPose {
+                kind: VehicleKind::Plane,
+                pos,
+                yaw: 0,
+                alt: ground_at(gate) + UNIT / 2 - ground_at(pos),
+                vel: Vel {
+                    z: UNIT / 5,
+                    ..Vel::default()
+                },
+            };
+            sim.step(&input, &BTreeMap::from([(id, plane)]));
+            assert!(sim.extraction.drop_line.unwrap().hit);
+        };
+        release(&mut sim, 10);
+        assert_eq!(sim.extraction.line_arrival, Some(11));
+        release(&mut sim, 3);
+        release(&mut sim, 10);
+        assert_eq!(sim.extraction.line_arrival, Some(5));
+        sim.tick = 5 + ExtractionPoint::LINE_TICKS - 2;
+        release(&mut sim, 4);
+        assert_eq!(
+            sim.extraction.line_age(sim.tick),
+            Some(ExtractionPoint::LINE_TICKS - 1)
         );
+        release(&mut sim, 4);
+        assert!(!sim.extraction.line_open(sim.tick));
+        assert_eq!(sim.extraction.line_arrival, Some(sim.tick + 4));
+    }
+
+    #[test]
+    fn only_a_grounded_catch_in_reach_before_expiry_wins() {
+        let mut sim = Sim::new(0, &players(1));
+        let id = PlayerId(0);
+        let ex = sim.extraction.pos;
+        let mut action = neutral_for(&sim);
+        action.get_mut(&id).unwrap().buttons = buttons::ACTION;
+        sim.players.get_mut(&id).unwrap().pos = ex;
+        step_on_foot(&mut sim, &action);
+        assert_eq!(sim.outcome, Outcome::Ongoing);
+        sim.extraction.line_arrival = Some(sim.tick);
+        let over = PilotPose {
+            kind: VehicleKind::Plane,
+            pos: ex,
+            yaw: 0,
+            alt: 0,
+            vel: Vel::default(),
+        };
+        sim.step(&action, &BTreeMap::from([(id, over)]));
+        assert_eq!(sim.outcome, Outcome::Ongoing);
+        sim.players.get_mut(&id).unwrap().pos.x += EXTRACT_RADIUS + 1;
+        for _ in 2..ExtractionPoint::LINE_TICKS - 1 {
+            step_on_foot(&mut sim, &action);
+        }
+        assert_eq!(sim.outcome, Outcome::Ongoing);
+        sim.players.get_mut(&id).unwrap().pos.x -= 1;
+        let mut late = sim.clone();
+        step_on_foot(&mut sim, &action);
+        assert_eq!(sim.outcome, Outcome::Extracted);
+        step_on_foot(&mut late, &neutral_for(&sim));
+        step_on_foot(&mut late, &action);
+        assert_eq!(late.outcome, Outcome::Ongoing);
+        sim.reset();
+        assert_eq!(sim.extraction.line_arrival, None);
     }
 
     #[test]
@@ -2127,6 +2252,7 @@ mod tests {
 
         assert_ne!(hash_after(&|s| s.extraction.gate_yaw ^= 1), h0);
         assert_ne!(hash_after(&|s| s.extraction.inbound = true), h0);
+        assert_ne!(hash_after(&|s| s.extraction.line_arrival = Some(1)), h0);
         assert_ne!(hash_after(&|s| s.tick += 1), h0, "tick must be hashed");
 
         assert_ne!(
@@ -2258,13 +2384,14 @@ mod tests {
             lane: Lane::Absent,
             rattle: None,
             drop_line: None,
+            line_arrival: None,
         };
         let at = |ticks: i64| {
             let pos = Pos {
                 x: 0,
                 z: -ticks * (UNIT / 10),
             };
-            ex.approaching(&PilotPose {
+            ex.crossing_ticks(&PilotPose {
                 kind: VehicleKind::Plane,
                 pos,
                 yaw: 0,
@@ -2276,8 +2403,8 @@ mod tests {
                 },
             })
         };
-        assert!(at(45));
-        assert!(!at(46));
+        assert_eq!(at(45), Some(45));
+        assert_eq!(at(46), None);
     }
 
     #[test]
