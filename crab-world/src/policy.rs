@@ -198,8 +198,7 @@ impl Anatomy {
         ]
     }
 
-    /// Zero for a task that does not walk. A walk counts travel toward the side that
-    /// faced left at spawn, and only the crab's turning since tells it where that is.
+    /// Zero for a task that does not walk.
     fn walk(&self, obs: &Observation) -> Vec3 {
         self.local(obs, obs.task.walk_sign() * obs.spawn_left)
     }

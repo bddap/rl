@@ -193,8 +193,8 @@ pub fn may_admit_joiner(
 /// holds when starved.
 struct InputStream {
     queue: VecDeque<TickMsg>,
-    /// The last input actually consumed — the HOLD source while the queue is starved. Held as
-    /// [`Input::hold`] (move axes only): `look_yaw` is a per-tick DELTA (re-applying it would
+    /// The last input actually consumed — the HOLD source while the queue is starved.
+    /// [`Input::hold`] drops `look_yaw`, a per-tick DELTA (re-applying it would
     /// spin the avatar) and a re-fired button tap would double an extract/restart.
     held: Input,
     /// The first [`TickMsg::issue_tick`] NOT yet consumed — this player's

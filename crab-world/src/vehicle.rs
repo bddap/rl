@@ -28,9 +28,8 @@ const THROTTLE_TRIM_RATE: f32 = 0.03;
 
 const MATCH_VEL_DAMP: f32 = 0.9;
 
-/// The plane's settled full-throttle top speed — the fastest thing in the game, THE
-/// number every downstream band (wind/engine audio, ship comparisons) normalizes
-/// against. Not free-floating: `full_throttle_top_speed_settles_in_band` measures the
+/// The plane's settled full-throttle top speed — the fastest thing in the game.
+/// Not free-floating: `full_throttle_top_speed_settles_in_band` measures the
 /// realized settle and pins it within ±5% of this constant, so a params change that
 /// moves the real top speed without updating this fails the ruler.
 pub const PLANE_TOP_SPEED_MPS: f32 = 9.13;
@@ -78,7 +77,7 @@ const SHIP_AIM_TORQUE: f32 = 0.015;
 // The vertical thruster is the STRONGEST (rl#316): direct thrust is body-frame, so any
 // axis stronger than the weight lets an attitude cheat hold altitude (nose-up converts
 // forward thrust into lift) and gravity reads as idle-only. Weight 0.77 N > forward
-// 0.75 N > strafe 0.55 N makes sustained lift-by-attitude impossible at any pitch/roll;
+// 0.75 N > strafe 0.55 N;
 // 1.19 keeps the net climb force ≈ the rl#307 0.42 N.
 const SHIP: VehicleParams = VehicleParams {
     lever_thrust: 0.0,
@@ -198,7 +197,7 @@ pub struct Boarding {
 
 #[derive(Clone, Copy)]
 pub struct PilotCommand {
-    /// Which craft to be (the player picks one per board code, rl#330). A change while
+    /// Which craft to be. A change while
     /// piloting morphs the body in place ([`manage_vehicles`]).
     pub kind: VehicleKind,
     /// Where the pilot's body was when this command was authored — read only on the
@@ -1611,8 +1610,8 @@ mod tests {
         );
     }
 
-    /// rl#339 regression: past dt·c/m = 1 the explicit quadratic drag flips from
-    /// brake to amplifier — a craft kicked to a few hundred m/s escaped at a constant ~1e6 m/s. With the [`BRAKE_COEFF_MAX`] cap, ANY finite
+    /// rl#339 regression: a craft kicked to a few hundred m/s escaped at a constant
+    /// ~1e6 m/s. With the [`BRAKE_COEFF_MAX`] cap, ANY finite
     /// launch speed must decay, never grow.
     #[test]
     fn hypersonic_craft_brakes_instead_of_amplifying() {

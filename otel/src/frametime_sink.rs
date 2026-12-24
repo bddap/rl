@@ -2,8 +2,7 @@
 //! thread replays each one-second bucket snapshot into the OTLP metrics SDK, which
 //! exports through the existing OTLP pipe with the process Resource (host.name =
 //! device, service.version = build digest). With export disabled the global meter is
-//! a no-op, so the thread idles at ~2 wakeups/s and the recorder still costs the
-//! frame path nothing.
+//! a no-op, so the thread idles at ~2 wakeups/s.
 
 use std::time::Duration;
 

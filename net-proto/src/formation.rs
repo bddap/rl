@@ -3,9 +3,8 @@
 //! The platform-free core of match formation: feed it incoming beats/early ticks as
 //! they arrive, call [`FormationCore::step`] on any cadence, act on the returned
 //! [`Step`]. The core owns the beat cadence ([`BEAT_EVERY_MS`]) and every timeout, all
-//! on the injected-ms clock, so the same machine runs under a tokio ticker today and a
-//! browser frame loop later. The driver keeps only platform concerns: transport I/O,
-//! lobby channel plumbing, cancellation, and user-facing prints.
+//! on the injected-ms clock. The driver keeps only platform concerns: transport I/O
+//! and user-facing prints.
 
 use std::collections::BTreeMap;
 

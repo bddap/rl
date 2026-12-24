@@ -44,7 +44,7 @@ the runtime sampler's decision, not the artifact's — the artifact only promise
 it matches its own preview.
 
 Metadata carries the scale knobs the runtime sampler applies — `cell_size_m`
-(horizontal stretch) and `height_scale` (vertical exaggeration) — plus full
+(horizontal stretch) and `height_scale` (vertical exaggeration) — plus
 provenance (seed, origin, model + `model_rev`, optional FBM params). Knobs are
 declarative: re-tuning world scale edits metadata, no re-bake, no GPU.
 `serve-model.sh` pins the upstream rev (`UPSTREAM_REV`) so a bake is

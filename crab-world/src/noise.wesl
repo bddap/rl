@@ -93,6 +93,6 @@ fn grain_fade(wavelength: f32, fw: f32) -> f32 {
 
 // Per-octave lattice rotation, 55.62° (90°/φ): value noise's lattice is
 // axis-aligned, and any octave landing near a multiple of 90° reads as a woven
-// plaid — 90°/φ keeps every small multiple ≥13° away from the axes (the golden
+// plaid (the golden
 // angle itself fails: 2×137.5° mod 90° = 5°, a visibly axis-aligned octave).
 const ROT: mat2x2<f32> = mat2x2<f32>(0.5646, 0.8254, -0.8254, 0.5646);

@@ -64,7 +64,7 @@ fn place_over(
 const PILLAR_HEIGHT: f32 = 0.73;
 
 /// Stand the extraction pillar on the ground under its sim point — per frame, like the
-/// avatars, in case a future round ever moves the extraction point.
+/// avatars.
 pub(super) fn place_extraction_pillar(
     state: NonSend<GameState>,
     terrain: Res<crab_world::terrain::Terrain>,
@@ -346,7 +346,7 @@ pub(super) fn heading(dir: Vec3) -> f32 {
 }
 
 /// The FP cameras' perspective: Bevy's stock 0.1 m near plane assumes a 1.8 m human;
-/// at the world's ~0.051 m player (rl#256) it would sit a player-height-and-a-half out
+/// at the world's ~0.051 m player (rl#256) it would sit nearly two player heights out
 /// and clip near geometry (a cockpit), so it scales
 /// with stature: the stock plane's fraction of the stock human, ≈ 2.8 mm. The ONE
 /// perspective source for the windowed and screenshot FP cameras, so their clips

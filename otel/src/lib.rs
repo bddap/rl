@@ -32,7 +32,7 @@ impl Drop for OtelGuard {
     }
 }
 
-/// The project's own telemetry switch, flattened by every binary that calls [`init`] — one
+/// The project's own telemetry switch — one
 /// declaration of `--otel` and its `RL_OTEL` env fallback, so a value clap does not recognize
 /// as falsey turns export ON rather than silently leaving it off (rl#275).
 ///

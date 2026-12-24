@@ -1,7 +1,7 @@
 //! Byte-exact encodings — the layouts that define cross-peer agreement.
 //!
 //! Two kinds live here, both pinned byte-for-byte by tests:
-//! - the [`Input`] wire codec (the per-tick input frame [`crate::transport`] ships), and
+//! - the [`Input`] wire codec, and
 //! - the canonical field encodings (`pos_bytes`, the status/outcome tags) shared by
 //!   [`Sim::state_hash`](crate::sim::Sim::state_hash) and
 //!   [`CoreSnapshot`](crate::snapshot::CoreSnapshot) — one statement of each layout, so

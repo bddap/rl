@@ -1,6 +1,6 @@
 //! The game's wire codec — frame kinds, per-message byte codecs, and the datagram
-//! fragmentation/reassembly for state frames. Platform-free: every link impl (native
-//! iroh today, the browser link to come) carries these bytes verbatim, so the codec
+//! fragmentation/reassembly for state frames. Platform-free: every link impl
+//! carries these bytes verbatim, so the codec
 //! lives in the core and the link layer stays a byte pipe (rl#411 stage 2).
 
 use anyhow::{Context, Result};

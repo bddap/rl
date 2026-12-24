@@ -208,8 +208,7 @@ fn spawn_moon_light(mut commands: Commands) {
     // this world's player is ~0.05 m (rl#256 — same reason the FP camera's near
     // plane is stature-scaled in net). Bevy treats a shadow sample outside the
     // view-fitted cascade volume as unshadowed, and depth pancaking makes an
-    // ejection past the volume's light-ward plane unshadowable — mechanism,
-    // probes, and repro matrix: docs/evidence/rl372/anchor-repro. Three
+    // ejection past the volume's light-ward plane unshadowable. Three
     // human-scale defaults each ejected near-field receivers:
     // - minimum_distance 0.1 started the fitted volume 2 player-heights out;
     //   everything nearer (the near ground corner, an adjacent player) could
@@ -224,8 +223,7 @@ fn spawn_moon_light(mut commands: Commands) {
     //   normal bias to ~3 mm.
     // - shadow_depth_bias is in WORLD meters: the 0.02 default is 40% of a
     //   player height, same ejection. Scaled by the stature ratio like net's
-    //   FP_NEAR; 0.05 is PLAYER_HEIGHT's value, unimportable here (net depends
-    //   on crab-world).
+    //   FP_NEAR.
     commands.spawn((
         MoonLight,
         DirectionalLight {

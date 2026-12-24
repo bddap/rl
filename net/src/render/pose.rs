@@ -95,7 +95,7 @@ impl PoseWindow {
         self.buf[DEPTH - 1].is_none()
     }
 
-    /// Ground speed of the newest interval, m/s (rl#356), divided by physics steps,
+    /// Speed of the newest interval, m/s (rl#356), divided by physics steps,
     /// not ticks: a tick spans 2 or 3 steps (rl#376). `None` until two poses arrive.
     pub(super) fn speed_mps(&self) -> Option<f32> {
         let [.., Some((s1, p1)), Some((s2, p2))] = self.buf else {

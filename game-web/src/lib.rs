@@ -52,8 +52,6 @@ fn run(pack: Vec<u8>) -> Result<()> {
     net::render::run_game(net::render::GameConfig {
         launch: net::render::Launch::Menu,
         view: crab_world::RenderArgs::default(),
-        // Page-relative: bevy's wasm reader and the page's prefetch both resolve
-        // `assets/…` against the page URL, one tree for both byte paths.
         asset_root: PathBuf::new(),
     })
 }

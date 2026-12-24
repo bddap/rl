@@ -55,7 +55,7 @@ fn sync_ui_scale(
 ///   finds the committed control glyphs regardless of cwd or which workspace bin runs
 ///   (bevy's default root is the running bin's crate dir, which has no glyphs);
 ///   `BEVY_ASSET_ROOT` still overrides (deploy). See [`crate::assets`].
-/// - `LogPlugin` DISABLED. Every rl binary installs the shared `otel` subscriber at the
+/// - `LogPlugin` DISABLED. The native game installs the shared `otel` subscriber at the
 ///   top of `main` — it owns the process' tracing (stderr fmt + OTLP export) and the
 ///   `log`-crate bridge, so `LogPlugin` could only lose the subscriber race: bevy 0.18
 ///   `error!`s "already set" and no-ops.
@@ -69,9 +69,6 @@ fn sync_ui_scale(
 ///   `AudioPlugin` disabled: nothing offscreen is heard, and an opened device whose
 ///   stream errors logs every ALSA poll — gigabytes per render on a headless host.
 pub fn base_plugins(window: Option<Window>) -> PluginGroupBuilder {
-    // With LogPlugin gone, a caller that skipped `otel::init` would boot with NO
-    // subscriber at all — every log silently dropped, the exact silent-fallback class
-    // this repo bans. Fail at boot naming the fix instead.
     assert!(
         tracing::dispatcher::has_been_set(),
         "install the shared tracing subscriber (otel::init) before base_plugins — LogPlugin is disabled here"

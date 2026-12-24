@@ -174,13 +174,12 @@ pub(super) fn drive_wind(
 }
 
 /// Timbre map: context + airspeed → `[gain, cutoff_hz, whistle_hz, whistle_gain,
-/// gust_depth]`. Each context normalizes speed over its own audible band — quiet
-/// floor to [`FULL_WIND_MPS`] — then shapes loudness and brightness from that.
+/// gust_depth]`. Each context normalizes speed over its own audible band
+/// then shapes loudness and brightness from that.
 pub(super) fn profile(kind: Option<VehicleKind>, speed_mps: f32) -> [f32; 5] {
     // Loudness ceiling: leave headroom under the rest of the mix.
     const MASTER: f32 = WIND_MASTER;
-    // On foot the floor sits above sprint (~0.25 m/s): walking and sprinting stay
-    // near-silent, a fall is what roars.
+    // Walking and sprinting stay near-silent. A fall is what roars.
     let sprint_mps = net_proto::sim::SPRINT_SPEED as f32 / UNIT as f32 * TICK_HZ as f32;
     let (floor, ceil) = match kind {
         None => (sprint_mps, FULL_WIND_MPS),
@@ -221,7 +220,6 @@ pub(super) struct WindStream {
     targets: Arc<WindTargets>,
     /// Smoothed [gain, cutoff_hz, whistle_hz, whistle_gain, gust_depth].
     params: [f32; 5],
-    /// Lowpass coefficients for body/gust, refreshed each [`Self::BLOCK`].
     body_a: f32,
     whistle_f: f32,
     rng: u32,
@@ -238,7 +236,7 @@ pub(super) struct WindStream {
 }
 
 impl WindStream {
-    /// Samples between target reloads / coefficient refreshes (~1.5 ms) — cheap
+    /// Samples between coefficient refreshes (~1.5 ms) — cheap
     /// enough to track frame-rate writes, coarse enough to keep `exp`/`sin` off the
     /// per-sample path.
     const BLOCK: u32 = 64;
@@ -278,7 +276,7 @@ impl WindStream {
         let [_, cutoff, whistle_hz, _, _] = self.params;
         let sr = SAMPLE_RATE as f32;
         self.body_a = 1.0 - (-std::f32::consts::TAU * cutoff / sr).exp();
-        // SVF stays stable well past the whistle's 3 kHz ceiling at 44.1 kHz.
+        // SVF stays stable well past the whistle's ceiling at 44.1 kHz.
         self.whistle_f = 2.0 * (std::f32::consts::PI * whistle_hz / sr).sin();
     }
 }

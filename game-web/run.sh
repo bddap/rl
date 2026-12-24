@@ -76,7 +76,7 @@ dist() {
 }
 
 # Chromium hermeticity flags shared by verify and verify-live: the resolver rule is
-# the belt (any lookup outside $2 fails at the socket layer); verify.mjs asserts the
+# the belt; verify.mjs asserts the
 # page layer. setsid: $! would be the nix-shell wrapper, and killing only it on a
 # failure path orphans chromium holding the debug port + profile lock — kill the group.
 start_chromium() {

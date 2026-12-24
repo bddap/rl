@@ -15,10 +15,9 @@ import package::noise::{gnoise, footprint_fade, grain_fade, ROT};
 // a ~35 px blur ceiling on every down-look (rl#390 — the fade windows, checked
 // first, were innocent: fw sat so far below every octave's fade that widening
 // them moved nothing). The floor is a cost/precision backstop, not the resolution
-// law — fade exit is the law. The anchor-relative p (rl#334, anchor == the
-// player, so |p| is meters-scale wherever fw is small enough to reach the floor)
+// law — fade exit is the law. The anchor-relative p (rl#334)
 // is what makes a floor this fine tenable — raw world xz quantizes at ~1-2 mm
-// out at the corners, thousands of such lattice cells.
+// out at the corners.
 // Distant ground exits after one test — fw alone decides, so the loop is
 // quad-coherent and the near-fullscreen far ground pays nothing.
 // Each octave rotated by ROT from the last (why that angle: noise).

@@ -66,7 +66,7 @@ impl Input {
     }
 
     /// The input the server substitutes for a tick where this player's stream is STARVED
-    /// (transit lag): keep the held-state move axes, zero the rest — `look_yaw` is a per-tick
+    /// (transit lag): keep the held-state move axes — `look_yaw` is a per-tick
     /// DELTA (re-applying it would keep the avatar turning) and a re-fired button tap would
     /// double an extract/restart; the held-stance buttons ([`buttons::HOLD_MASK`]) persist
     /// like the axes. See [`crate::server`]'s hold semantics.
@@ -84,7 +84,7 @@ impl Input {
     /// [`buttons::PILOT_MASK`]. Applied by the client (`LocalControl::sim_input`) and
     /// RE-applied by the server at assembly, which doesn't trust the client to have
     /// (rl#191); one implementation so the two can't drift. A starved hold can't
-    /// re-fire the surviving button ([`Input::hold`] zeroes buttons).
+    /// re-fire the surviving button.
     pub fn pilot_masked(self) -> Self {
         Self {
             buttons: self.buttons & buttons::PILOT_MASK,
@@ -558,8 +558,7 @@ impl Sim {
     fn reset(&mut self) {
         // The rng is deliberately NOT reseeded here: each restart draws the NEXT
         // frame off the seed's stream (rl#305) — reseeding would replay the same
-        // layout every restart. Restarts stay deterministic in (seed, restart count),
-        // which the log line below captures for repro.
+        // layout every restart. Restarts stay deterministic in (seed, restart count).
         let (frame, players, extraction) = Self::spawn_state(&self.config, &mut self.rng);
         log_spawn(self.config.seed, &frame, extraction, "restart");
         self.spawn_frame = frame;

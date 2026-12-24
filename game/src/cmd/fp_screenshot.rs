@@ -44,7 +44,7 @@ pub(crate) struct Args {
     /// evidence clips (assemble with ffmpeg).
     #[arg(long)]
     anim_frames: Option<u32>,
-    /// Render frames between captured anim frames (60 = 1 s of shader time).
+    /// Render frames between captured anim frames.
     #[arg(long, default_value_t = 6)]
     anim_every: u32,
 
@@ -65,8 +65,7 @@ pub(crate) struct Args {
     /// taps, a long window rides the hold-to-float rise.
     #[arg(long, value_delimiter = ',', value_parser = parse_hold)]
     jump_holds: Vec<(u64, Option<u64>)>,
-    /// Hold SPRINT over these on-foot frame windows, same `from:to` shape — slide
-    /// evidence (rl#368): the skid only enters above sprint pace.
+    /// Hold SPRINT over these on-foot frame windows, same `from:to` shape.
     #[arg(long, value_delimiter = ',', value_parser = parse_hold)]
     sprint_holds: Vec<(u64, Option<u64>)>,
     /// Hold SLIDE over these on-foot frame windows, same `from:to` shape (rl#368).

@@ -6,7 +6,7 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 # Renders an episode `sally-eval --record` wrote: the rig's own skinned mesh, every
-# bone posed where its physics body was each tick. glTF's Y-up model space maps to
+# bone posed where its physics body was. glTF's Y-up model space maps to
 # Blender's Z-up as the glTF importer maps it.
 GLTF_TO_BLENDER = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 TICKS_PER_FRAME = 3

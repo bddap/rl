@@ -71,8 +71,8 @@ impl JoinBudget {
     }
 }
 
-/// One peer's transport-side round state: the live [`Session`] (which owns its own
-/// runtime) and the roster bookkeeping (endpoint↔player map, departures,
+/// One peer's transport-side round state: the live [`Session`]
+/// and the roster bookkeeping (endpoint↔player map, departures,
 /// the formation sync verdict). Built only by [`connect_and_form_dialing`] /
 /// [`joined_from_frozen`] / [`JoinDriver`]; driven only through [`Coordinator`].
 pub struct NetDriver {

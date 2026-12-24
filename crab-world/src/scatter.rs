@@ -1,8 +1,8 @@
 //! Ground scatter (bddap/rl#304, round 2): instanced grass tufts and pebbles that
 //! hug the collider heightfield near the camera — the issue's "instanced ground
 //! scatter with distance cull" direction. Strictly decoration: nothing here has a
-//! collider, every base sits ON [`TerrainGrid::height`] (the physics surface), and
-//! pieces stay tuft-sized (≤ ~0.5 m) so passing through one reads as brushing
+//! collider and
+//! pieces stay tuft-sized so passing through one reads as brushing
 //! grass, never as clipping geometry that lied about the ground.
 //!
 //! Layout is a camera-following chunk grid: the world tile is ~31 km, so scatter
@@ -10,7 +10,7 @@
 //! per chunk as the camera moves, deterministic per chunk (same chunk → same tufts,
 //! every session, every peer). Instances share 2 meshes + 3 material handles, so
 //! the renderer draws the whole layer as a handful of instanced batches; each
-//! instance carries a [`VisibilityRange`] dither-fade plus [`NotShadowCaster`], and
+//! instance carries [`NotShadowCaster`], and
 //! a camera above [`ALTITUDE_CUTOFF_M`] (plane mode) spawns nothing at all.
 
 use std::collections::{HashMap, HashSet};
@@ -62,7 +62,7 @@ const _: () = {
 /// Placement candidates hashed per chunk; biome weights then keep or drop each.
 const CANDIDATES_PER_CHUNK: u32 = 72;
 
-/// Global density trims on the biome weights (candidates kept at weight 1.0).
+/// Global density trims on the biome weights.
 const TUFT_DENSITY: f32 = 0.85;
 const PEBBLE_DENSITY: f32 = 0.5;
 
@@ -164,7 +164,7 @@ fn tuft_mesh() -> Mesh {
 }
 
 /// One pebble: a coarse icosphere; instances squash it per-axis so no two read
-/// identical. Half its height sits below grade — rocks lie IN the dirt.
+/// identical.
 fn pebble_mesh() -> Mesh {
     Sphere::new(0.055)
         .mesh()
@@ -172,8 +172,7 @@ fn pebble_mesh() -> Mesh {
         .expect("0 subdivisions is always valid")
 }
 
-/// The deterministic contents of one chunk: world-space transforms sitting exactly
-/// on the terrain surface, kinds weighted by the biome at each point.
+/// The deterministic contents of one chunk, kinds weighted by the biome at each point.
 fn chunk_instances(terrain: &TerrainGrid, chunk: IVec2) -> Vec<(Kind, Transform)> {
     let mut out = Vec::new();
     for i in 0..CANDIDATES_PER_CHUNK {

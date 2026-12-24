@@ -38,8 +38,7 @@ impl Plugin for ArenaWorldPlugin {
         app.add_plugins(GroundMaterialPlugin);
         app.add_plugins(crate::scatter::ScatterPlugin);
         app.add_systems(Startup, setup_arena_visuals);
-        // Update, not Startup: cameras spawn after Startup in some modes (same
-        // pattern as NightSkyPlugin's skybox attach).
+        // Update, not Startup: cameras spawn after Startup in some modes.
         app.add_systems(Update, attach_vista_fog);
     }
 }
@@ -85,8 +84,7 @@ fn setup_arena_visuals(
 }
 
 /// Give every camera aerial-perspective fog toward the night sky's horizon color.
-/// Runs in `Update` because cameras can spawn any time; same attach pattern as the
-/// skybox.
+/// Runs in `Update` because cameras can spawn any time.
 #[cfg(feature = "render")]
 fn attach_vista_fog(
     mut commands: Commands,

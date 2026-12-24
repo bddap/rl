@@ -1,4 +1,4 @@
-//! The native poll-driven driver around the platform-free formation core
+//! The poll-driven driver around the platform-free formation core
 //! ([`net_proto::formation::FormationCore`], rl#411 stage 2): transport I/O
 //! and user-facing prints live here; every protocol decision — beats, timeouts,
 //! agreement, the solo fallbacks — is the core's. No thread, no async: the owner of a

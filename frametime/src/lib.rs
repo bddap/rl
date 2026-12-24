@@ -21,7 +21,7 @@ use crossbeam_queue::ArrayQueue;
 /// while a snapshot stays one 256-byte memcpy.
 pub const BUCKETS: usize = 64;
 
-/// Top of the log range in ms (the bottom is 1 ms = 10^0). A >897 ms frame lands in
+/// Top of the log range in ms (the bottom is 1 ms = 10^0). A >898 ms frame lands in
 /// the open-ended top bucket; a <1.1 ms frame in the bottom one.
 const MAX_MS: f64 = 1000.0;
 
@@ -132,7 +132,7 @@ impl FrameTelemetry {
 
 /// Build the recorder and hand its queue to the installed sink. With no sink
 /// installed (a surface that never armed telemetry export) the bounded queue sheds
-/// snapshots and the recorder still costs the frame path nothing.
+/// snapshots.
 pub fn start() -> FrameTelemetry {
     let queue = Arc::new(ArrayQueue::new(QUEUE_DEPTH));
     match SINK.get() {

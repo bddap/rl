@@ -60,7 +60,7 @@ impl PendingSession {
     }
 }
 
-/// Begin binding a session, non-blocking on every platform — poll the returned
+/// Begin binding a session — poll the returned
 /// [`PendingSession`] from the frame loop. Native callers with a thread to block
 /// (CLI paths) use [`start_session`] instead.
 pub fn bind_session() -> PendingSession {

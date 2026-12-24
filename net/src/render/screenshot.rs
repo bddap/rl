@@ -255,10 +255,7 @@ fn capture_when_settled(
         screenshot::finish_capture(&mut progress);
         return;
     };
-    // Sequence capture: frame `settle + k*every` is shot number k. Time advances
-    // ManualDuration(TICK_DT) per render frame, so `every` render frames =
-    // every*TICK_DT s of shader time between shots — deterministic, replayable
-    // animation evidence.
+    // Sequence capture: frame `settle + k*every` is shot number k.
     let since_settle = frame - cfg.settle;
     let every = every.max(1);
     if !since_settle.is_multiple_of(every) {

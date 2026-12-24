@@ -11,7 +11,7 @@
 //! "Biome" is what the terrain actually has (rl#357 stage 2): elevation and
 //! slope bands (crab-world's `biome` stops). The lush low greens double as the
 //! moisture map — frogs sing where the valleys are green — and the mountain bed
-//! lives on the complement of the grass, exactly where the tint paints rock and
+//! lives exactly where the tint paints rock and
 //! scree. The listener's own sounds ride the same bus (rl#357 stage 3): movement
 //! layers (footsteps everywhere walkable, a grass swish where the tufts grow)
 //! keyed to gait, and per-craft engine loops keyed to boarding + speed.
@@ -120,9 +120,7 @@ fn walk_mps() -> f32 {
         * net_proto::sim::TICK_HZ as f32
 }
 
-/// Footsteps, any walkable ground: grounded (the jump apex is ~1.5 player
-/// heights ≈ 0.08 m in this miniature world, so the fade sits inside it — steps
-/// cut out mid-air) and moving, ramping in from a quarter of walking pace to
+/// Footsteps, any walkable ground: grounded and moving, ramping in from a quarter of walking pace to
 /// full at walk (sprint holds full, it does not get louder).
 fn footsteps(ctx: &AmbientContext) -> f32 {
     if ctx.vehicle.is_some() {
@@ -442,8 +440,7 @@ pub(super) fn update_context(
     // Absolute world xz for the terrain sampler (render-frame coordinates are
     // anchor-relative and must never touch it — rl#354). Speed here is the GAIT
     // speed, not the wind's `local_speed_mps`: on foot only the horizontal
-    // components count — a standing jump moves at ~8.7× walking pace vertically,
-    // which is wind, not footsteps.
+    // components count — a standing jump is wind, not footsteps.
     let (x, z, alt, speed_mps) = match &*vehicle {
         LocalVehicle::OnFoot => {
             let Some(p) = state.client.sim().player(state.client.me()) else {
@@ -754,7 +751,7 @@ mod tests {
         };
         assert_eq!(grass_swish(&on_rock), 0.0);
         assert_eq!(footsteps(&on_rock), 1.0);
-        // Mid-jump (past the ~0.08 m apex fade) and in a craft the steps cut out.
+        // Mid-jump (past the ~0.08 m fade) and in a craft the steps cut out.
         assert_eq!(
             footsteps(&AmbientContext {
                 alt_m: 0.1,
