@@ -79,6 +79,7 @@ mod ambience;
 mod app;
 mod audio;
 mod driver;
+mod inbound;
 mod input;
 #[cfg(not(target_family = "wasm"))]
 mod live_screenshot;

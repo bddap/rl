@@ -63,7 +63,10 @@ fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
     app.add_plugins(crab_world::controls::ControlsOverlayPlugin::<GcrControls>::default());
     app.insert_resource(cfg)
         .init_resource::<ShotProgress>()
-        .add_systems(Startup, (spawn_world, spawn_offscreen_camera))
+        .add_systems(
+            Startup,
+            (spawn_world, super::inbound::spawn, spawn_offscreen_camera),
+        )
         .add_systems(
             Update,
             (
@@ -76,6 +79,7 @@ fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
                 reconcile_avatars,
                 apply_transforms,
                 place_extraction_pillar,
+                super::inbound::update,
                 apply_shot_cam_offset,
                 // Keeps the controls context live like the windowed app.
                 sync_controls_context.before(update_controls_ui::<GcrControls>),

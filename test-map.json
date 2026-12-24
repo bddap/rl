@@ -65,6 +65,7 @@
     {
       "paths": [
         "net/required-assets.txt",
+        "net/src/render/*.ogg",
         "**/*.rs",
         "**/Cargo.toml",
         "Cargo.lock",

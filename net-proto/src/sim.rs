@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
-use crab_world::fnv::Fnv;
+use crab_world::{fnv::Fnv, vehicle::VehicleKind};
 
 use crate::snapshot::CoreSnapshot;
 use crate::wire::pos_bytes;
@@ -493,6 +493,7 @@ impl Player {
 /// there. Clients see the resulting player pos.
 #[derive(Debug, Clone, Copy)]
 pub struct PilotPose {
+    pub kind: VehicleKind,
     pub pos: Pos,
     pub yaw: i32,
     /// Craft height above the terrain surface, grid units — may be briefly negative
@@ -508,10 +509,43 @@ pub struct PilotPose {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtractionPoint {
-    pos: Pos,
+    pub(crate) pos: Pos,
+    pub gate_yaw: u16,
+    pub inbound: bool,
 }
 
 impl ExtractionPoint {
+    pub const HALF_WIDTH: i64 = UNIT * 6 / 10;
+    pub const HEIGHT: i64 = UNIT * 12 / 10;
+
+    pub fn gate(self) -> Pos {
+        let (x, z) = rotate(0, 3 * UNIT, self.gate_yaw.into());
+        Pos {
+            x: self.pos.x.saturating_sub(x),
+            z: self.pos.z.saturating_sub(z),
+        }
+    }
+
+    fn approaching(self, plane: &PilotPose) -> bool {
+        if plane.kind != VehicleKind::Plane {
+            return false;
+        }
+        let gate = self.gate();
+        let (x, z) = rotate(
+            plane.pos.x - gate.x,
+            plane.pos.z - gate.z,
+            -i32::from(self.gate_yaw),
+        );
+        let (vx, vz) = rotate(plane.vel.x, plane.vel.z, -i32::from(self.gate_yaw));
+        if z >= 0 || vz <= 0 || -z > vz * (TICK_HZ as i64 * 3 / 2) {
+            return false;
+        }
+        // Compare at the fractional crossing tick (-z / vz), even on a fast pass.
+        let y = ground_at(plane.pos) + plane.alt - ground_at(gate);
+        (x * vz - z * vx).abs() <= Self::HALF_WIDTH * vz
+            && (0..=Self::HEIGHT * vz).contains(&(y * vz - z * plane.vel.y))
+    }
+
     pub fn pos(self) -> Pos {
         self.pos
     }
@@ -644,6 +678,8 @@ impl Sim {
         }
         let extraction = ExtractionPoint {
             pos: frame.place(0, EXTRACTION_DISTANCE),
+            gate_yaw: frame.rot as u16,
+            inbound: false,
         };
         (frame, map, extraction)
     }
@@ -728,6 +764,10 @@ impl Sim {
         }
 
         self.outcome = self.settle_outcome();
+        self.extraction.inbound = self.outcome == Outcome::Ongoing
+            && pilots
+                .iter()
+                .any(|(id, pose)| self.has_player(*id) && self.extraction.approaching(pose));
         false
     }
 
@@ -897,7 +937,13 @@ impl Sim {
             h.write(&z.to_le_bytes());
             h.write(&[*sliding as u8, *coyote, *buffer]);
         }
-        let ExtractionPoint { pos } = extraction;
+        let ExtractionPoint {
+            pos,
+            gate_yaw,
+            inbound,
+        } = extraction;
+        h.write(&gate_yaw.to_le_bytes());
+        h.write(&[*inbound as u8]);
         h.write(&pos_bytes(*pos));
         h.write(&[outcome.tag()]);
         h.finish()
@@ -944,7 +990,7 @@ impl Sim {
             // Per-run state since rl#305 (the host draws the layout from its own
             // seed), so it rides the snapshot like every other host-owned fact — a
             // client's locally-derived extraction is a placeholder until this lands.
-            extraction: extraction.pos(),
+            extraction: *extraction,
             outcome: *outcome,
             roster: config.players.clone(),
             // Input watermarks are SERVER coordination metadata, not sim state — the sim holds
@@ -967,7 +1013,7 @@ impl Sim {
         } = snapshot;
         self.tick = tick;
         self.players = players;
-        self.extraction = ExtractionPoint { pos: extraction };
+        self.extraction = extraction;
         self.outcome = outcome;
         self.config.players = roster;
     }
@@ -1019,6 +1065,7 @@ mod tests {
         let pilots = BTreeMap::from([(
             PlayerId(0),
             PilotPose {
+                kind: VehicleKind::Plane,
                 pos: pilot.pos(),
                 yaw: pilot.yaw(),
                 alt,
@@ -1055,6 +1102,7 @@ mod tests {
                 meters_to_grid_f64(crab_world::terrain::TerrainGrid::gcr().half_span_min() as f64);
             let start = edge - if x == 0 { 4 } else { 3 } * UNIT;
             let pilot = PilotPose {
+                kind: VehicleKind::Plane,
                 pos: Pos {
                     x: x * start,
                     z: z * start,
@@ -1642,6 +1690,7 @@ mod tests {
         let pilots = BTreeMap::from([(
             PlayerId(0),
             PilotPose {
+                kind: VehicleKind::Plane,
                 pos: ex,
                 yaw: 0,
                 alt: 20 * PLAYER_HEIGHT_FP,
@@ -2005,6 +2054,8 @@ mod tests {
         };
         let foot = PlayerId(0);
 
+        assert_ne!(hash_after(&|s| s.extraction.gate_yaw ^= 1), h0);
+        assert_ne!(hash_after(&|s| s.extraction.inbound = true), h0);
         assert_ne!(hash_after(&|s| s.tick += 1), h0, "tick must be hashed");
 
         assert_ne!(
@@ -2115,12 +2166,116 @@ mod tests {
     }
 
     #[test]
+    fn gate_offset_cannot_wrap_at_the_wire_coordinate_limit() {
+        let mut snapshot = Sim::new(1, &players(1)).core_snapshot();
+        snapshot.extraction.pos.z = i64::MIN;
+        snapshot.extraction.gate_yaw = 0;
+        let received = CoreSnapshot::from_bytes(&snapshot.to_bytes()).unwrap();
+        assert_eq!(received.extraction.gate().z, i64::MIN);
+        snapshot.extraction.pos.x = i64::MAX;
+        snapshot.extraction.gate_yaw = (3 * trig::TURN / 4) as u16;
+        let received = CoreSnapshot::from_bytes(&snapshot.to_bytes()).unwrap();
+        assert_eq!(received.extraction.gate().x, i64::MAX);
+    }
+
+    #[test]
+    fn gate_forecast_reaches_one_and_a_half_seconds() {
+        let ex = ExtractionPoint {
+            pos: Pos { x: 0, z: 3 * UNIT },
+            gate_yaw: 0,
+            inbound: false,
+        };
+        let at = |ticks: i64| {
+            let pos = Pos {
+                x: 0,
+                z: -ticks * (UNIT / 10),
+            };
+            ex.approaching(&PilotPose {
+                kind: VehicleKind::Plane,
+                pos,
+                yaw: 0,
+                alt: ground_at(ex.gate()) + UNIT / 2 - ground_at(pos),
+                vel: Vel {
+                    x: 0,
+                    y: 0,
+                    z: UNIT / 10,
+                },
+            })
+        };
+        assert!(at(45));
+        assert!(!at(46));
+    }
+
+    #[test]
+    fn gate_forecast_tracks_course_changes_across_snapshots() {
+        let mut host = Sim::new(12, &players(2));
+        let mut peer = Sim::new(34, &players(2));
+        let ex = host.extraction();
+        let gate = ex.gate();
+        let place = |x, z| {
+            let (dx, dz) = rotate(x, z, ex.gate_yaw.into());
+            Pos {
+                x: gate.x + dx,
+                z: gate.z + dz,
+            }
+        };
+        let velocity = |vx, vz| {
+            let (x, z) = rotate(vx, vz, ex.gate_yaw.into());
+            Vel { x, y: 0, z }
+        };
+        let pos = place(0, -4 * UNIT);
+        let low = PilotPose {
+            kind: VehicleKind::Plane,
+            pos,
+            yaw: ex.gate_yaw.into(),
+            alt: ground_at(gate) + UNIT / 10 - ground_at(pos),
+            vel: velocity(0, UNIT / 5),
+        };
+        let mut step = |pose, expected| {
+            host.step(&neutral_for(&host), &BTreeMap::from([(PlayerId(1), pose)]));
+            let bytes = host.core_snapshot().to_bytes();
+            peer.apply_core_snapshot(CoreSnapshot::from_bytes(&bytes).unwrap());
+            assert_eq!(peer.extraction(), host.extraction());
+            assert_eq!(peer.extraction().gate(), gate);
+            assert_eq!(peer.extraction().inbound, expected);
+        };
+        let mut plane = low;
+        plane.kind = VehicleKind::Ship;
+        step(plane, false);
+        plane = low;
+        plane.vel = velocity(0, UNIT / 20);
+        step(plane, false);
+        step(low, true);
+        plane.vel = velocity(UNIT / 10, UNIT / 5);
+        step(plane, false);
+        plane.pos = place(-2 * UNIT, -4 * UNIT);
+        plane.alt = ground_at(gate) + UNIT / 10 - ground_at(plane.pos);
+        step(plane, true);
+        plane.vel.y = UNIT / 10;
+        step(plane, false);
+        plane = low;
+        plane.alt += 2 * UNIT;
+        step(plane, false);
+        plane = low;
+        plane.vel = velocity(0, -UNIT / 5);
+        step(plane, false);
+        step(low, true);
+        plane = low;
+        plane.pos = place(0, UNIT / 10);
+        step(plane, false);
+        step(low, true);
+        step_on_foot(&mut host, &neutral_for(&peer));
+        assert!(!host.extraction().inbound);
+    }
+
+    #[test]
     fn a_piloting_player_rides_its_craft() {
         let mut sim = Sim::new(0, &players(1));
         let craft = sim.spawn_frame.place(0, EXTRACTION_DISTANCE / 2);
         let pilots = BTreeMap::from([(
             PlayerId(0),
             PilotPose {
+                kind: VehicleKind::Plane,
                 pos: craft,
                 yaw: 7,
                 alt: 0,

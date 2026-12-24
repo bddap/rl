@@ -83,6 +83,7 @@ pub fn build_windowed_app(
             (
                 ensure_round_installed,
                 spawn_world,
+                super::inbound::spawn,
                 spawn_fp_camera,
                 super::audio::spawn_wind,
             )
@@ -105,6 +106,7 @@ pub fn build_windowed_app(
                 super::ambience::update_context,
                 super::ambience::drive_layers,
                 place_extraction_pillar,
+                super::inbound::update,
             )
                 .chain()
                 .run_if(in_state(AppPhase::Playing)),

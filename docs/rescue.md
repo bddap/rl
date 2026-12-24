@@ -5,8 +5,18 @@ The plane can deliver a line to the shelter winch. It cannot fit through the
 door. Sally hunts movement at the landing. The runner can give the pilot a
 safe approach by making a racket on the wrong side of the path.
 
-This is the design for #448 and #452. Only the approach has been played in
-the game. The encounter, signals, shelter and clock are proposals.
+This is the design for #448 and #452. The forked gate and approach warning
+are playable. The diversion, line, shelter and tide are proposals.
+
+## Reading a pass
+
+Fly between the posts and below their gold forks. The gate stands 3 m
+before the green extraction post.
+The host projects the plane’s current velocity up to 1.5 seconds ahead.
+When the plane’s centre is on course to pass between the posts below the
+forks, both players see **PLANE INBOUND** between two gold chevrons and
+hear two knocks. Turning wide or climbing above the forks clears the
+warning.
 
 ## What happened on the hill
 
@@ -54,9 +64,8 @@ the nose. The runner needs warning before the view fills with the plane.
 
 1. **Scout.** Show the tide climbing the landing posts. Put a tall, forked
    gate on the near lip and a winch on the far wall. The pilot chooses an
-   approach and lines up the two posts. Show an inbound chevron on both
-   views when the predicted path intersects the gate. Sound two quick
-   knocks on both ends. Clear the signal on a turn away.
+   approach and lines up the two posts. The runner uses the warning to
+   time the diversion even when a bank hides the plane.
 2. **Divert.** On foot, press once at the side bank to start a rattling
    decoy. Leave before Sally reaches it. Early buys room to move but
    risks her return during the pass. Late can save a wavering pilot at

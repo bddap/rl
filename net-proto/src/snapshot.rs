@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::reader::Reader;
 
-use crate::sim::{JumpWindows, Outcome, Player, PlayerId, PlayerStatus, Pos};
+use crate::sim::{ExtractionPoint, JumpWindows, Outcome, Player, PlayerId, PlayerStatus};
 use crate::wire::{pos_bytes, pos_from_bytes};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +15,7 @@ pub struct CoreSnapshot {
     /// The run's objective point — per-run state since rl#305 (the host draws the
     /// spawn layout), so the host ships it like every other host-owned fact and a
     /// client never trusts its own placeholder derivation.
-    pub extraction: Pos,
+    pub extraction: ExtractionPoint,
     pub outcome: Outcome,
     /// The participant set the server owns (sorted, deduped) — the server ships the roster;
     /// clients adopt it, never negotiate it. Not in
@@ -76,7 +76,9 @@ impl CoreSnapshot {
             out.push(player.jump().buffer);
         }
 
-        out.extend_from_slice(&pos_bytes(self.extraction));
+        out.extend_from_slice(&pos_bytes(self.extraction.pos()));
+        out.extend_from_slice(&self.extraction.gate_yaw.to_le_bytes());
+        out.push(self.extraction.inbound as u8);
 
         out.push(self.outcome.tag());
 
@@ -127,7 +129,13 @@ impl CoreSnapshot {
             );
         }
 
-        let extraction = pos_from_bytes(r.take()?);
+        let pos = pos_from_bytes(r.take()?);
+        let gate_yaw = u16::from_le_bytes(r.take()?);
+        let inbound = match r.byte()? {
+            0 => false,
+            1 => true,
+            _ => return Err(SnapshotDecodeError::BadTag),
+        };
 
         let outcome = Outcome::from_tag(r.byte()?).ok_or(SnapshotDecodeError::BadTag)?;
 
@@ -150,7 +158,11 @@ impl CoreSnapshot {
         Ok(Self {
             tick,
             players,
-            extraction,
+            extraction: ExtractionPoint {
+                pos,
+                gate_yaw,
+                inbound,
+            },
             outcome,
             roster,
             input_next,

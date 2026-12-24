@@ -251,6 +251,7 @@ fn pilot_shadows(world: &mut World) -> BTreeMap<PlayerId, net_proto::sim::PilotP
             (
                 PlayerId(v.pilot.0),
                 net_proto::sim::PilotPose {
+                    kind: v.kind,
                     pos,
                     yaw: net_proto::sim::trig_client::radians_to_turns(super::scene::heading(nose)),
                     alt: net_proto::sim::meters_to_grid_f64(y) - net_proto::sim::ground_at(pos),

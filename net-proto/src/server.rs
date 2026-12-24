@@ -1504,7 +1504,8 @@ mod tests {
                     "the restart tick's snapshot carries the reset sim's spawn state"
                 );
                 assert_ne!(
-                    snap.extraction, opening_extraction,
+                    snap.extraction.pos(),
+                    opening_extraction,
                     "the restart re-rolled the layout (rl#305): the snapshot ships the \
                      NEW extraction, so clients never render the stale objective"
                 );
