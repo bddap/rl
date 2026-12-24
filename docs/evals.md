@@ -121,9 +121,9 @@ Zero uses seed 0. Random gives the mean and range over seeds 0 to 7.
 
 | task | zero | random |
 |---|---|---|
-| `stand` | 1.0 | 0.870 (0 to 1) |
-| `walk_left` | 1.93 × 10⁻⁶ m s⁻¹ | 0.000730 m s⁻¹ (−0.00571 to 0.00669) |
-| `walk_right` | −1.93 × 10⁻⁶ m s⁻¹ | −0.000730 m s⁻¹ (−0.00669 to 0.00571) |
+| `stand` | 1.0 | 0.833 (0 to 1) |
+| `walk_left` | 2.36 × 10⁻⁶ m s⁻¹ | 0.000816 m s⁻¹ (−0.00335 to 0.00852) |
+| `walk_right` | −2.36 × 10⁻⁶ m s⁻¹ | −0.000816 m s⁻¹ (−0.00852 to 0.00335) |
 | `righting` | 0 | 0 (0 to 0) |
 
 Holding the bought posture stands, with the carapace origin at 27 mm against the
