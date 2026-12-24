@@ -4,6 +4,9 @@ use super::pose::Pose;
 use super::*;
 
 #[derive(Component)]
+pub(super) struct Party;
+
+#[derive(Component)]
 pub(super) struct PlayerAvatar(pub(super) PlayerId);
 
 #[derive(Component)]
@@ -101,6 +104,25 @@ pub(super) fn spawn_world(
         Transform::from_translation(world(ex, PILLAR_HEIGHT * 0.5, *origin)),
     ));
 
+    commands.spawn((
+        DespawnOnExit(AppPhase::Playing),
+        Party,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(6),
+            right: px(10),
+            max_width: percent(90),
+            padding: UiRect::axes(px(10), px(3)),
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.035, 0.065, 0.105)),
+        Text::default(),
+        TextFont {
+            font_size: FontSize::Px(22.),
+            ..default()
+        },
+    ));
+
     commands.insert_resource(AvatarAssets {
         mesh: meshes.add(Capsule3d::new(
             PLAYER_RADIUS,
@@ -130,14 +152,17 @@ pub(super) fn reconcile_avatars(
     assets: Res<AvatarAssets>,
     state: NonSend<GameState>,
     avatars: Query<(Entity, &PlayerAvatar)>,
+    mut party: Single<&mut Text, With<Party>>,
 ) {
     let sim = state.client.sim();
+    let mut changed = false;
     let have: std::collections::HashSet<PlayerId> = avatars
         .iter()
         .filter_map(|(entity, avatar)| {
             if sim.player(avatar.0).is_some() {
                 Some(avatar.0)
             } else {
+                changed = true;
                 commands.entity(entity).despawn();
                 None
             }
@@ -148,6 +173,7 @@ pub(super) fn reconcile_avatars(
         if have.contains(&id) {
             continue;
         }
+        changed = true;
         let material = if id == local {
             &assets.local
         } else {
@@ -160,6 +186,17 @@ pub(super) fn reconcile_avatars(
             Transform::from_translation(world(p.pos(), 0.0, *origin)),
             PlayerAvatar(id),
         ));
+    }
+    if changed {
+        use std::fmt::Write;
+        let mut line = String::from("PARTY");
+        for (id, _) in sim.players() {
+            if id != local {
+                write!(line, "   P{}", u16::from(id.0) + 1).unwrap();
+            }
+        }
+        write!(line, "   |   YOU P{}", u16::from(local.0) + 1).unwrap();
+        party.0 = line;
     }
 }
 
@@ -374,4 +411,56 @@ pub(super) fn spawn_fp_camera(mut commands: Commands) {
         Transform::default(),
         FpCamera,
     ));
+}
+
+#[test]
+fn party_follows_snapshots_through_departure_rejoin_and_retry() {
+    use net_proto::sim::Sim;
+
+    let me = PlayerId(0);
+    let guest = PlayerId(1);
+    let other = PlayerId(255);
+    let party_view = |local| {
+        let mut app = App::new();
+        super::driver::install_round(app.world_mut(), ClientSim::new(7, &[local], local), None);
+        app.init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_systems(Startup, spawn_world)
+            .add_systems(Update, reconcile_avatars);
+
+        move |sim: &Sim, expected: &str| {
+            app.world_mut()
+                .non_send_mut::<GameState>()
+                .client
+                .apply_core_snapshot(sim.core_snapshot());
+            app.update();
+            let world = app.world_mut();
+            let line = world
+                .query_filtered::<&Text, With<Party>>()
+                .single(world)
+                .unwrap();
+            assert_eq!(line.as_str(), expected);
+        }
+    };
+    let mut check = party_view(me);
+    let mut sim = Sim::new(7, &[me]);
+    check(&sim, "PARTY   |   YOU P1");
+    sim.spawn_joining_player(guest);
+    check(&sim, "PARTY   P2   |   YOU P1");
+    sim.despawn_departed_player(guest);
+    check(&sim, "PARTY   |   YOU P1");
+    sim.spawn_joining_player(guest);
+    check(&sim, "PARTY   P2   |   YOU P1");
+    sim.despawn_departed_player(guest);
+    sim.spawn_joining_player(other);
+    check(&sim, "PARTY   P256   |   YOU P1");
+    let inputs = BTreeMap::from([
+        (me, Input::new(0., 0., 0., buttons::RESTART)),
+        (other, Input::default()),
+    ]);
+    assert!(sim.step(&inputs, &BTreeMap::new()));
+    check(&sim, "PARTY   P256   |   YOU P1");
+
+    sim.spawn_joining_player(guest);
+    party_view(guest)(&sim, "PARTY   P1   P256   |   YOU P2");
 }

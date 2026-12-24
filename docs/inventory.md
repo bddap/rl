@@ -97,7 +97,7 @@ Signal tests cover the mix. Audibility during a rescue still needs a listening t
 | Restart, exit and boarding shortcuts | `input::gather_input`, Solo and Pair | Keep direct presses so boarding and retry leave steering live. |
 | Quit | `session_controls`, hold Esc or R3 for one second in play | Require a continuous hold so a tap cannot exit. |
 | Performance overlay | Tap F3 or R3, `session_controls`, Solo and ring cap test | Keep the FPS, simulation time and frame graph for diagnosing missed inputs. |
-| Party HUD | #38, Tree finds lobby roster and in-round logs but no Party line | Rework in **Party line** so a runner can tell who is still available after a departure. |
+| Party HUD | #38, `reconcile_avatars`, Solo and Pair | Keep the local player marked YOU beside current teammates so a runner can see who remains after a departure. |
 | UI scaling | `app_boot::ui_scale_for`, Solo and scale tests | Keep one physical-height rule for menus and prompts across display sizes. |
 
 ## Session and authority
