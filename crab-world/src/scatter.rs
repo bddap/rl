@@ -174,11 +174,16 @@ fn pebble_mesh() -> Mesh {
 
 /// The deterministic contents of one chunk, kinds weighted by the biome at each point.
 fn chunk_instances(terrain: &TerrainGrid, chunk: IVec2) -> Vec<(Kind, Transform)> {
+    // A leaning blade can reach (0.02 + 0.5 * 0.5) * 1.8 m from its root.
+    let limit = Vec2::new(terrain.extent_x(), terrain.extent_z()) * 0.5 - 0.5;
     let mut out = Vec::new();
     for i in 0..CANDIDATES_PER_CHUNK {
         let r = |k: i32| rand01(hash3(chunk.x, chunk.y, (i as i32) * 16 + k));
         let x = (chunk.x as f32 + r(0)) * CHUNK_M;
         let z = (chunk.y as f32 + r(1)) * CHUNK_M;
+        if x.abs() > limit.x || z.abs() > limit.y {
+            continue;
+        }
         let h = terrain.height(x, z);
         // Finite-difference up-normal at meter scale — the scale a tuft cares about.
         let dhdx = (terrain.height(x + 1.0, z) - terrain.height(x - 1.0, z)) / 2.0;
@@ -336,6 +341,36 @@ fn update_scatter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scatter_meshes_stay_inside_each_rim() {
+        let terrain = TerrainGrid::gcr();
+        let half = Vec2::new(terrain.extent_x(), terrain.extent_z()) * 0.5;
+        let tuft = tuft_mesh();
+        let pebble = pebble_mesh();
+        for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+            let mut seen = [false; 2];
+            for chunk in wanted_chunks(side * half, 1.0, ALTITUDE_CUTOFF_M.0) {
+                for (kind, tf) in chunk_instances(&terrain, chunk) {
+                    let stone = kind == Kind::Pebble;
+                    let mesh = if stone { &pebble } else { &tuft };
+                    for vertex in mesh
+                        .attribute(Mesh::ATTRIBUTE_POSITION)
+                        .unwrap()
+                        .as_float3()
+                        .unwrap()
+                    {
+                        let point = tf.transform_point(Vec3::from(*vertex)).xz();
+                        assert!(point.abs().cmple(half).all(), "{kind:?} at {point}");
+                    }
+                    if tf.translation.xz().dot(side) > half.dot(side.abs()) - CHUNK_M {
+                        seen[stone as usize] = true;
+                    }
+                }
+            }
+            assert_eq!(seen, [true, true], "grass and stones near {side}");
+        }
+    }
 
     /// Same chunk → byte-identical contents, every call: the layer must look the
     /// same across sessions and MP peers with no state to sync.
