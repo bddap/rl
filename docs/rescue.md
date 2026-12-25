@@ -40,6 +40,12 @@ the forks or **LINE MISS** otherwise. Holding the button through a turn
 does not retry. The ship cannot drop a line. Hold Tab or Back to see
 the controls for the current role.
 
+Both players hear a short buzz on a missed drop. Listen for a rising
+whistle when the line reaches the green post and a bell when the runner
+catches it. An immediate catch replaces the whistle with the bell.
+A crash means the plane struck Sally. These signals sound in the centre
+from either seat. Use the markers to steer.
+
 ## Catching the line
 
 A hit sends the line through the forks at the projected crossing time.
