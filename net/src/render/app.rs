@@ -2,7 +2,7 @@ use super::driver::{
     LocalVehicle, PendingRound, drive_client_sim, ensure_round_installed, install_round,
     teardown_round,
 };
-use super::input::{gather_input, grab_cursor, release_cursor};
+use super::input::{gather_input, sync_cursor};
 use super::scene::{
     apply_transforms, place_extraction_pillar, reconcile_avatars, spawn_fp_camera, spawn_world,
     sync_ground_anchor,
@@ -116,12 +116,11 @@ pub fn build_windowed_app(
             OnExit(AppPhase::Playing),
             (
                 teardown_round,
-                release_cursor,
                 super::audio::despawn_wind,
                 super::ambience::despawn_ambience,
             ),
         )
-        .add_systems(Update, grab_cursor.run_if(in_state(AppPhase::Playing)))
+        .add_systems(Update, sync_cursor)
         .add_systems(
             Update,
             (

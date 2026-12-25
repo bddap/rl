@@ -123,7 +123,7 @@ pub(super) fn gather_input(
     gamepads: Query<&Gamepad>,
     time: Res<Time>,
     vehicle: Res<super::driver::LocalVehicle>,
-    cursor: Query<&CursorOptions, With<PrimaryWindow>>,
+    window: Query<&Window, With<PrimaryWindow>>,
     mut pilot: Option<ResMut<PilotScript>>,
     mut pending: ResMut<PendingInput>,
     mut flight: ResMut<FlightInput>,
@@ -163,11 +163,7 @@ pub(super) fn gather_input(
         Some(VehicleRequest::Exit) => GcrContext::OnFoot,
         None => vehicle.context(),
     };
-    let grabbed = cursor
-        .iter()
-        .next()
-        .is_some_and(|c| c.grab_mode != CursorGrabMode::None);
-    let delta = if grabbed {
+    let delta = if window.single().is_ok_and(|w| w.focused) {
         mouse_motion.delta
     } else {
         Vec2::ZERO
@@ -289,19 +285,27 @@ fn dispatch(
     Vec2::ZERO
 }
 
-pub(super) fn grab_cursor(mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
-    if let Ok(mut c) = cursor.single_mut()
-        && c.grab_mode != CursorGrabMode::Locked
-    {
-        c.grab_mode = CursorGrabMode::Locked;
-        c.visible = false;
+pub(super) fn sync_cursor(
+    phase: Res<State<AppPhase>>,
+    motion: Res<AccumulatedMouseMotion>,
+    mut window: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+    mut requested: Local<bool>,
+) {
+    let Ok((window, mut cursor)) = window.single_mut() else {
+        return;
+    };
+    let active = *phase.get() == AppPhase::Playing && window.focused;
+    if cursor.visible == active {
+        cursor.visible = !active;
     }
-}
-
-pub(super) fn release_cursor(mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
-    if let Ok(mut c) = cursor.single_mut() {
-        c.grab_mode = CursorGrabMode::None;
-        c.visible = true;
+    // Focus can arrive before the previous window releases the pointer. Request it
+    // on first motion and don't retry every frame if the backend rejects the grab.
+    if !active && *requested {
+        *requested = false;
+        cursor.grab_mode = CursorGrabMode::None;
+    } else if active && !*requested && motion.delta != Vec2::ZERO {
+        *requested = true;
+        cursor.grab_mode = CursorGrabMode::Locked;
     }
 }
 
@@ -321,6 +325,67 @@ mod tests {
         Glyph, legend_for,
     };
     use crab_world::vehicle::VehicleKind;
+
+    #[test]
+    fn focus_routes_motion_and_requests_one_grab_per_focus_gain() {
+        let mut app = App::new();
+        app.insert_resource(State::new(AppPhase::Playing))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Time>()
+            .init_resource::<super::super::driver::LocalVehicle>()
+            .init_resource::<PendingInput>()
+            .init_resource::<FlightInput>()
+            .init_resource::<CameraPitch>()
+            .init_resource::<CameraYaw>()
+            .insert_resource(AccumulatedMouseMotion { delta: Vec2::ONE })
+            .add_systems(Update, (sync_cursor, gather_input));
+        let id = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let step = |app: &mut App, focused, expected_grab, expected_turns: f32| {
+            app.world_mut().get_mut::<Window>(id).unwrap().focused = focused;
+            app.update();
+            let world = app.world();
+            let cursor = world.get::<CursorOptions>(id).unwrap();
+            assert_eq!(cursor.visible, !focused);
+            assert_eq!(cursor.grab_mode, expected_grab);
+            assert_eq!(
+                world.resource::<CameraPitch>().0,
+                -expected_turns * MOUSE_SENS
+            );
+            assert_eq!(
+                world.resource::<PendingInput>().yaw_delta,
+                -expected_turns * MOUSE_SENS
+            );
+        };
+        use CursorGrabMode::{Locked, None};
+        step(&mut app, false, None, 0.);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = Vec2::ZERO;
+        step(&mut app, true, None, 0.);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = Vec2::ONE;
+        step(&mut app, true, Locked, 1.);
+        step(&mut app, false, None, 1.);
+        step(&mut app, true, Locked, 2.);
+        // Simulate a backend refusing capture while the other window releases it.
+        app.world_mut()
+            .get_mut::<CursorOptions>(id)
+            .unwrap()
+            .grab_mode = None;
+        step(&mut app, true, None, 3.);
+        step(&mut app, false, None, 3.);
+        step(&mut app, true, Locked, 4.);
+        app.insert_resource(State::new(AppPhase::Menu));
+        app.update();
+        let cursor = app.world().get::<CursorOptions>(id).unwrap();
+        assert!(cursor.visible);
+        assert_eq!(cursor.grab_mode, None);
+    }
 
     type Row = Binding<GcrControls>;
     fn change(rows: &mut [Row], action: Action) -> &mut Row {
