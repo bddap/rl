@@ -679,18 +679,12 @@ pub(super) fn track_tags(
             .world_to_viewport(&GlobalTransform::from(*view), target)
             .ok();
         let relative = view.rotation.inverse() * (target - view.translation);
-        let (anchor, direction) =
-            tag_position(viewport / scale.0, point.map(|p| p / scale.0), relative);
-        // Keep the gate, Sally and the base of the post visible on approach.
-        let anchor = if matches!(tag, WorldTag::Pickup)
-            && direction.is_empty()
-            && anchor.y + 110. < viewport.y / scale.0 - 64.
-        {
-            anchor + Vec2::Y * 110.
-        } else {
-            anchor
-        };
-        let anchor = separate_tags(anchor, viewport.y / scale.0, &occupied);
+        let bounds = viewport / scale.0;
+        let (mut anchor, direction) = tag_position(bounds, point.map(|p| p / scale.0), relative);
+        if matches!(tag, WorldTag::Pickup) && direction.is_empty() {
+            anchor.y = bounds.y - 64.;
+        }
+        let anchor = separate_tags(anchor, bounds.y, &occupied);
         occupied.push(anchor);
         node.left = px(anchor.x);
         node.top = px(anchor.y);
