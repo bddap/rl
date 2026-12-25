@@ -47,7 +47,8 @@ fn fragment(
     let fw = max(max(fwidth(p.x), fwidth(p.y)), 1e-5);
     let fw_y = max(fwidth(wp.y), 1e-4);
     let base = pbr_input.material.base_color.rgb;
-    let steep = 1.0 - normalize(in.world_normal).y;
+    let normal = normalize(in.world_normal);
+    let weights = normal * normal;
 
     var rgb = base * vec3(0.65, 0.88, 1.32);
 
@@ -69,24 +70,27 @@ fn fragment(
     rgb *= 1.0 - 0.30 * strengths.y * tuft;
 
     // Horizontal detail stretches into streaks on steep slopes.
-    let cliff = smoothstep(0.06, 0.38, steep);
+    let cliff = smoothstep(0.003, 0.065, 1.0 - normal.y);
     var grain = fine_color(p, fw, strengths.y);
     if cliff > 0.0 {
         let cliff_fw = max(fw, fw_y);
-        let normal = in.world_normal;
-        let side = normal.x * normal.x / max(dot(normal.xz, normal.xz), 0.0001);
-        let rock = mix(vnoise(wp.xy / 1.7, 41u), vnoise(wp.zy / 1.7, 42u), side);
+        let rock = dot(weights, vec3(vnoise(wp.zy / 1.7, 42u),
+            vnoise(p / 1.7, 40u), vnoise(wp.xy / 1.7, 41u)));
+        let chips = dot(weights, vec3(vnoise(wp.zy / 0.36, 44u),
+            vnoise(p / 0.36, 45u), vnoise(wp.xy / 0.36, 43u)));
+        let glint = smoothstep(0.32, 0.53, chips) * footprint_fade(0.36, cliff_fw);
+        rgb += vec3(0.19, 0.23, 0.37) * cliff * glint;
         let seams = 1.0 - smoothstep(0.01, 0.15, abs(rock));
-        rgb *= 1.0 + cliff * (0.38 * rock - 0.32 * seams) * footprint_fade(1.7, cliff_fw);
-        grain = mix(grain, mix(fine_color(wp.xy, cliff_fw, strengths.y),
-            fine_color(wp.zy, cliff_fw, strengths.y), side), cliff);
+        rgb *= 1.0 + cliff * (0.52 * rock - 0.44 * seams) * footprint_fade(1.7, cliff_fw);
+        grain = dot(weights, vec3(fine_color(wp.zy, cliff_fw, strengths.y),
+            grain, fine_color(wp.xy, cliff_fw, strengths.y)));
     }
 
     // max(): the octave stack's extreme negative tail can sum past -1, and a
     // negative multiplier inverts color under lighting — floor at black.
     rgb *= max(1.0 + grain, 0.0);
     pbr_input.material.base_color = vec4(rgb * GROUND_REFLECTANCE, pbr_input.material.base_color.a);
-    pbr_input.N = relief_normal(p, fw, pbr_input.N, strengths.z * (1.0 - cliff));
+    pbr_input.N = relief_normal(p, fw, pbr_input.N, strengths.z * weights.y);
 
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,

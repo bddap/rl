@@ -195,7 +195,7 @@ pub(super) fn spawn_world(
     commands.insert_resource(AvatarAssets {
         mesh: meshes.add(runner_mesh()),
         suit: materials.add(StandardMaterial {
-            unlit: true,
+            perceptual_roughness: 0.38,
             ..default()
         }),
     });
