@@ -92,20 +92,8 @@ fn pickup_mesh(pos: Pos, terrain: &crab_world::terrain::TerrainGrid) -> Mesh {
             .translated_by(Vec3::Y * (PILLAR_HEIGHT * 0.5)),
     )
     .unwrap();
-    for height in [0.51, 0.60, 0.69] {
-        for axis in [Vec3::X, Vec3::Z] {
-            for side in [-1., 1.] {
-                let direction = (Vec3::Y - axis * side).normalize();
-                ring.merge(
-                    &Mesh::from(Cuboid::new(0.016, 0.066, 0.016)).transformed_by(
-                        Transform::from_translation(axis * side * 0.023 + Vec3::Y * height)
-                            .with_rotation(Quat::from_rotation_arc(Vec3::Y, direction)),
-                    ),
-                )
-                .unwrap();
-            }
-        }
-    }
+    ring.merge(&Mesh::from(Cone::new(radius * 0.85, 0.08)).translated_by(Vec3::Y * PILLAR_HEIGHT))
+        .unwrap();
     ring
 }
 
@@ -133,18 +121,27 @@ pub(super) fn spawn_world(
         perceptual_roughness: 0.32,
         ..default()
     });
+    let beacon = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.1, 0.95, 0.3),
+        emissive: LinearRgba::new(0.0, 2.2, 0.4, 1.0),
+        ..default()
+    });
     commands
         .spawn((
             DespawnOnExit(AppPhase::Playing),
             ExtractionPillar,
             Mesh3d::default(),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(0.1, 0.95, 0.3),
-                emissive: LinearRgba::new(0.0, 2.2, 0.4, 1.0),
-                ..default()
-            })),
+            MeshMaterial3d(beacon.clone()),
         ))
         .with_children(|post| {
+            for (radius, y) in [(0.18, 0.48), (0.14, 0.55), (0.1, 0.62)] {
+                post.spawn((
+                    Mesh3d(meshes.add(Torus::new(radius - 0.009, radius + 0.009))),
+                    MeshMaterial3d(beacon.clone()),
+                    bevy::light::NotShadowCaster,
+                    Transform::from_xyz(0., y, 0.),
+                ));
+            }
             for (radius, height, y) in [
                 (0.038, 0.055, 0.0275),
                 (0.028, 0.018, 0.075),
@@ -202,41 +199,51 @@ pub(super) fn spawn_world(
 }
 
 fn coaming_mesh() -> Mesh {
-    let strip = |x, y, width, height, angle, color: [f32; 4]| {
+    let strip = |x, y, width, height, angle, color: [f32; 4], depth: f32| {
         let mut mesh = Mesh::from(Cuboid::new(width, height, 0.015)).transformed_by(
-            Transform::from_xyz(x, y, -1.).with_rotation(Quat::from_rotation_z(angle)),
+            Transform::from_xyz(x, y, depth - 1.).with_rotation(Quat::from_rotation_z(angle)),
         );
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![color; mesh.count_vertices()]);
         mesh
     };
     let metal = [0.012, 0.027, 0.054, 1.];
     let rim = [0.08, 0.17, 0.24, 1.];
-    let mut frame = strip(0., -0.463, 0.92, 0.14, 0., metal);
-    frame
-        .merge(&strip(0., -0.389, 0.86, 0.008, 0., rim))
-        .unwrap();
+    let light = [0.11, 0.81, 1., 1.];
+    let mut frame = strip(0., -0.438, 0.92, 0.14, 0., metal, 0.);
+    let mut detail = |x, y, width, height, angle, color, depth| {
+        frame
+            .merge(&strip(x, y, width, height, angle, color, depth))
+            .unwrap();
+    };
+    detail(0., -0.368, 0.94, 0.009, 0., rim, 0.007);
+    detail(0., -0.384, 0.46, 0.003, 0., light, 0.002);
     for side in [-1., 1.] {
-        frame
-            .merge(&strip(side * 0.66, -0.39, 0.53, 0.15, side * 0.32, metal))
-            .unwrap();
-        frame
-            .merge(&strip(side * 0.64, -0.315, 0.46, 0.012, side * 0.32, rim))
-            .unwrap();
-        for i in 0..3 {
-            let x = i as f32 * 0.042;
-            frame
-                .merge(
-                    &strip(
-                        side * (0.53 + x),
-                        -0.377 + x * 0.33,
-                        0.03,
-                        0.013,
-                        side * 0.32,
-                        [1., 0.55, 0.08, 1.],
-                    )
-                    .translated_by(Vec3::Z * 0.003),
-                )
-                .unwrap();
+        let angle = side * 0.32;
+        let rail = -0.305;
+        detail(side * 0.66, -0.38, 0.53, 0.15, angle, metal, 0.003);
+        detail(side * 0.64, rail, 0.46, 0.012, angle, rim, 0.004);
+        detail(side * 0.64, rail - 0.013, 0.40, 0.003, angle, light, 0.005);
+        detail(side * 0.43, -0.4, 0.038, 0.084, -angle, rim, 0.008);
+        for i in 0..5 {
+            let x = i as f32 * 0.034;
+            detail(
+                side * (0.5 + x),
+                -0.376 + x * 0.33,
+                0.022,
+                0.012,
+                angle,
+                [1., 0.55, 0.08, 1.],
+                0.006,
+            );
+            detail(
+                side * (0.252 + x * 0.6),
+                -0.392,
+                0.009,
+                0.014,
+                -angle,
+                rim,
+                0.003,
+            );
         }
     }
     frame.transformed_by(Transform::from_scale(Vec3::splat(0.012)))

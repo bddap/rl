@@ -38,12 +38,19 @@ pub(super) fn spawn(
 ) {
     let half = ExtractionPoint::HALF_WIDTH as f32 / UNIT as f32;
     let height = ExtractionPoint::HEIGHT as f32 / UNIT as f32;
-    let metal = materials.add(StandardMaterial {
+    let amber = materials.add(StandardMaterial {
         base_color: AMBER,
         emissive: LinearRgba::new(2., 0.9, 0.05, 1.),
         ..default()
     });
-    let post = meshes.add(Cuboid::new(0.04, height + 0.2, 0.04));
+    let housing = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.23, 0.32, 0.42),
+        metallic: 0.55,
+        perceptual_roughness: 0.28,
+        ..default()
+    });
+    let post = meshes.add(Cylinder::new(0.02, height + 0.2));
+    let collar = meshes.add(Cylinder::new(0.022, 0.017));
     let tip = meshes.add(Cuboid::new(0.05, 0.26, 0.05));
     commands
         .spawn((
@@ -56,7 +63,7 @@ pub(super) fn spawn(
             root.spawn((
                 Ripple,
                 Mesh3d(meshes.add(Torus::new(0.06, 0.09))),
-                MeshMaterial3d(metal.clone()),
+                MeshMaterial3d(amber.clone()),
                 Transform::from_xyz(super::sally::BANK, 0.36, 0.)
                     .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
                 Visibility::Hidden,
@@ -66,14 +73,22 @@ pub(super) fn spawn(
                 root.spawn((
                     bevy::light::NotShadowCaster,
                     Mesh3d(post.clone()),
-                    MeshMaterial3d(metal.clone()),
+                    MeshMaterial3d(housing.clone()),
                     Transform::from_xyz(x, height * 0.5 - 0.1, 0.),
                 ));
+                for y in [0.025, 0.085, height * 0.5, height - 0.06, height] {
+                    root.spawn((
+                        bevy::light::NotShadowCaster,
+                        Mesh3d(collar.clone()),
+                        MeshMaterial3d(amber.clone()),
+                        Transform::from_xyz(x, y, 0.),
+                    ));
+                }
                 for direction in [-1., 1.] {
                     root.spawn((
                         bevy::light::NotShadowCaster,
                         Mesh3d(tip.clone()),
-                        MeshMaterial3d(metal.clone()),
+                        MeshMaterial3d(amber.clone()),
                         Transform::from_xyz(x + direction * 0.075, height + 0.1, 0.)
                             .with_rotation(Quat::from_rotation_z(-direction * 0.64)),
                     ));
