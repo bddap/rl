@@ -552,6 +552,26 @@ impl ExtractionPoint {
     pub const LINE_TICKS: u64 = 30 * TICK_HZ;
     pub(crate) const FORECAST: u64 = TICK_HZ * 3 / 2;
 
+    pub fn at_post(self, runner: Player) -> bool {
+        runner.alt == 0
+            && within(
+                runner.pos.x,
+                runner.pos.z,
+                self.pos.x,
+                self.pos.z,
+                EXTRACT_RADIUS,
+            )
+    }
+
+    pub fn within_line_sprint(self, pos: Pos) -> bool {
+        let reach = EXTRACT_RADIUS + SPRINT_SPEED * (Self::LINE_TICKS - 1) as i64;
+        within(pos.x, pos.z, self.pos.x, self.pos.z, reach)
+    }
+
+    pub fn line_in_flight(self, tick: u64) -> bool {
+        self.line_arrival.is_some_and(|arrival| tick < arrival)
+    }
+
     pub fn line_age(self, tick: u64) -> Option<u64> {
         tick.checked_sub(self.line_arrival?)
     }
@@ -814,7 +834,6 @@ impl Sim {
             }
         }
 
-        let ex = self.extraction.pos;
         let mut caught = false;
         for (id, p) in self.players.iter_mut() {
             if p.status != PlayerStatus::InPlay {
@@ -848,8 +867,7 @@ impl Sim {
             }
             if inputs[id].pressed(buttons::ACTION)
                 && self.extraction.line_open(self.tick)
-                && p.alt == 0
-                && within(p.pos.x, p.pos.z, ex.x, ex.z, EXTRACT_RADIUS)
+                && self.extraction.at_post(*p)
             {
                 p.status = PlayerStatus::Extracted;
                 caught = true;
@@ -2080,11 +2098,19 @@ mod tests {
             sim.step(&input, &BTreeMap::from([(id, plane)]));
             assert!(sim.extraction.drop_line.unwrap().hit);
         };
+        assert!(!sim.extraction.line_in_flight(sim.tick));
         release(&mut sim, 10);
+        assert!(sim.extraction.line_in_flight(sim.tick));
         assert_eq!(sim.extraction.line_arrival, Some(11));
         release(&mut sim, 3);
         release(&mut sim, 10);
         assert_eq!(sim.extraction.line_arrival, Some(5));
+        assert!(!sim.extraction.line_in_flight(5));
+        assert!(sim.extraction.line_open(5));
+        assert!(
+            !sim.extraction
+                .line_in_flight(5 + ExtractionPoint::LINE_TICKS)
+        );
         sim.tick = 5 + ExtractionPoint::LINE_TICKS - 2;
         release(&mut sim, 4);
         assert_eq!(
@@ -2108,9 +2134,11 @@ mod tests {
             runner,
             Input::new(0., 1., 0., buttons::SPRINT | buttons::ACTION),
         );
+        assert!(!sim.extraction.within_line_sprint(sim.players[&runner].pos));
         for _ in 0..6 * TICK_HZ {
             step_on_foot(&mut sim, &input);
         }
+        assert!(sim.extraction.within_line_sprint(sim.players[&runner].pos));
         sim.extraction.line_arrival = Some(sim.tick);
         for _ in 0..29 * TICK_HZ {
             step_on_foot(&mut sim, &input);

@@ -101,6 +101,7 @@ pub fn build_windowed_app(
                 super::sally::render,
                 reconcile_avatars,
                 apply_transforms,
+                super::scene::track_runners,
                 super::audio::drive_wind,
                 super::ambience::spawn_ambience,
                 super::ambience::update_context,

@@ -28,9 +28,6 @@ const SLIDE_EYE_HEIGHT: f32 = 0.5 * net_proto::sim::PLAYER_HEIGHT;
 /// (time-constant ≈ 1/12 s ≈ 80 ms — quick enough to read as a drop, not a cut).
 const SLIDE_EYE_RATE: f32 = 12.0;
 
-/// Avatar capsule radius, as a stature fraction.
-const PLAYER_RADIUS: f32 = 2.0 / 9.0 * net_proto::sim::PLAYER_HEIGHT;
-
 const MOUSE_SENS: f32 = 0.0022;
 
 const FLIGHT_MOUSE_SENS: f32 = 0.01;
