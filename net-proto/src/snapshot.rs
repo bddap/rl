@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::reader::Reader;
 
 use crate::sim::{
-    Attempt, ExtractionPoint, JumpWindows, Lane, Outcome, Player, PlayerId, PlayerStatus,
+    Attempt, ExtractionPoint, JumpWindows, Lane, Outcome, Player, PlayerId, PlayerStatus, Route,
 };
 use crate::wire::{pos_bytes, pos_from_bytes};
 
@@ -80,7 +80,7 @@ impl CoreSnapshot {
 
         out.extend_from_slice(&pos_bytes(self.extraction.pos()));
         out.extend_from_slice(&self.extraction.gate_yaw.to_le_bytes());
-        out.push(self.extraction.inbound as u8);
+        out.push((self.extraction.route as u8) << 1 | self.extraction.inbound as u8);
         out.push(self.extraction.lane as u8);
         for attempt in [self.extraction.rattle, self.extraction.drop_line] {
             match attempt {
@@ -150,9 +150,11 @@ impl CoreSnapshot {
 
         let pos = pos_from_bytes(r.take()?);
         let gate_yaw = u16::from_le_bytes(r.take()?);
-        let inbound = match r.byte()? {
-            0 => false,
-            1 => true,
+        let (route, inbound) = match r.byte()? {
+            0 => (Route::FarBank, false),
+            1 => (Route::FarBank, true),
+            2 => (Route::Switchback, false),
+            3 => (Route::Switchback, true),
             _ => return Err(SnapshotDecodeError::BadTag),
         };
 
@@ -183,7 +185,7 @@ impl CoreSnapshot {
         }
         let line_arrival = match u64::from_le_bytes(r.take()?) {
             0 => None,
-            t if t <= tick.saturating_add(ExtractionPoint::FORECAST) => Some(t),
+            t if t <= tick.saturating_add(route.forecast()) => Some(t),
             _ => return Err(SnapshotDecodeError::BadTag),
         };
         let outcome = Outcome::from_tag(r.byte()?).ok_or(SnapshotDecodeError::BadTag)?;
@@ -214,6 +216,7 @@ impl CoreSnapshot {
             tick,
             players,
             extraction: ExtractionPoint {
+                route,
                 pos,
                 gate_yaw,
                 inbound,
@@ -297,11 +300,16 @@ mod tests {
     #[test]
     fn line_cannot_arrive_beyond_the_forecast() {
         let mut snap = sample();
-        snap.extraction.line_arrival = Some(snap.tick + ExtractionPoint::FORECAST + 1);
-        assert_eq!(
-            CoreSnapshot::from_bytes(&snap.to_bytes()),
-            Err(SnapshotDecodeError::BadTag)
-        );
+        for (route, limit) in [(Route::FarBank, 45), (Route::Switchback, 21)] {
+            snap.extraction.route = route;
+            snap.extraction.line_arrival = Some(snap.tick + limit);
+            assert_eq!(CoreSnapshot::from_bytes(&snap.to_bytes()).unwrap(), snap);
+            snap.extraction.line_arrival = Some(snap.tick + limit + 1);
+            assert_eq!(
+                CoreSnapshot::from_bytes(&snap.to_bytes()),
+                Err(SnapshotDecodeError::BadTag)
+            );
+        }
     }
 
     #[test]

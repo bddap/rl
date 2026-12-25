@@ -1,10 +1,10 @@
 use super::{driver::GameState, *};
 use bevy::audio::PlaybackSettings;
 use crab_world::controls::{Device, spawn_glyph};
-use net_proto::sim::{ExtractionPoint, Lane, TICK_HZ, UNIT, ground_at};
+use net_proto::sim::{ExtractionPoint, Lane, Route, TICK_HZ, UNIT, ground_at};
 
 #[derive(Component)]
-pub(super) struct Gate;
+pub(super) struct Gate(Handle<StandardMaterial>);
 
 #[derive(Component)]
 pub(super) struct Retry;
@@ -109,7 +109,7 @@ pub(super) fn spawn(
     let tip = meshes.add(Cuboid::new(0.05, 0.26, 0.05));
     commands
         .spawn((
-            Gate,
+            Gate(amber.clone()),
             DespawnOnExit(AppPhase::Playing),
             Transform::default(),
             Visibility::default(),
@@ -193,7 +193,7 @@ pub(super) fn spawn(
                 ))
                 .with_children(|row| {
                     row.spawn((
-                        Text::new("Retry"),
+                        Text::new("Restart"),
                         TextFont {
                             font_size: FontSize::Px(21.),
                             ..default()
@@ -273,6 +273,7 @@ fn chevron(parent: &mut ChildSpawnerCommands, direction: f32) {
 
 pub(super) fn update_bank(
     state: NonSend<GameState>,
+    vehicle: Res<driver::LocalVehicle>,
     playing: Query<(Entity, &Signal)>,
     mut ripple: Single<(&mut Visibility, &mut Transform), With<Ripple>>,
     mut retry: Single<&mut Visibility, (With<Retry>, Without<Ripple>)>,
@@ -329,7 +330,13 @@ pub(super) fn update_bank(
     };
     if let Some((result, tint)) = match sim.outcome() {
         Outcome::Ongoing => None,
-        Outcome::Extracted => Some(("  RESCUED  /  LINE CAUGHT  ", Color::srgb(0.35, 1., 0.7))),
+        Outcome::Extracted => Some((
+            match extraction.route {
+                Route::FarBank => "RESCUED  /  LINE CAUGHT\nNext up: Switchback",
+                Route::Switchback => "RESCUED  /  LINE CAUGHT\nNext up: Far Bank",
+            },
+            Color::srgb(0.35, 1., 0.7),
+        )),
         Outcome::PlaneStrike => Some(("  FAILED  /  PLANE HIT SALLY  ", Color::srgb(1., 0.5, 0.3))),
     } {
         **retry = Visibility::Visible;
@@ -350,44 +357,98 @@ pub(super) fn update_bank(
         Lane::Blocked => ("  FLIGHT PATH BLOCKED  ", AMBER),
         Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
     };
-    let mut message = label.to_owned();
-    let mut append = |line: &str| {
-        if !message.is_empty() {
-            message.push('\n');
-        }
-        message.push_str(line);
-    };
     let recent = |a: &net_proto::sim::Attempt| tick - a.tick < 3 * TICK_HZ;
-    if let Some(a) = extraction.rattle.filter(recent) {
-        append(if a.hit { "RATTLE HIT" } else { "! RATTLE MISS" });
-    }
-    if let Some(a) = extraction.drop_line.filter(recent) {
-        if !a.hit {
-            append(if needs_line {
-                "LINE MISS / Aim low through forks\nDrop on PLANE INBOUND"
+    let action =
+        controls::context_binding(&controls::BINDINGS, GcrContext::OnFoot, Action::Extract);
+    let seconds = extraction
+        .line_age(tick)
+        .filter(|&age| age < ExtractionPoint::LINE_TICKS)
+        .map(|age| (ExtractionPoint::LINE_TICKS - age).div_ceil(TICK_HZ));
+    let message = if extraction.route == Route::Switchback {
+        let role = vehicle.context();
+        let flying = role != GcrContext::OnFoot;
+        let solo = sim.players().count() == 1;
+        if let Some(left) = seconds {
+            if role == GcrContext::Ship {
+                format!("Line open  {left}s  /  Catch on foot")
+            } else if flying && solo {
+                format!("Line open  {left}s  /  Exit and turn back")
+            } else if flying {
+                format!("Line open  {left}s")
             } else {
-                "LINE MISS"
-            });
+                format!("Green ring  {left}s  /  Hold {}", action.label)
+            }
+        } else if extraction.line_in_flight(tick) {
+            if role == GcrContext::Ship {
+                "Line away".to_owned()
+            } else if flying {
+                "Line away  /  Brake".to_owned()
+            } else {
+                format!("Hold {}", action.label)
+            }
+        } else if extraction.drop_line.filter(recent).is_some_and(|a| !a.hit) {
             tint = Color::srgb(1., 0.5, 0.3);
-        } else if !extraction.line_open(a.tick) {
-            append("LINE HIT");
-        } else if extraction.line_open(tick) {
-            append("LINE IN USE");
+            if role == GcrContext::Plane {
+                "Miss  /  Drop low on the knocks".to_owned()
+            } else {
+                "Line missed".to_owned()
+            }
+        } else if extraction.lane == Lane::Blocked && extraction.rattled_at().is_none() {
+            "Switchback  /  Rattle at launch".to_owned()
+        } else if solo && !flying && extraction.lane != Lane::Blocked {
+            controls::context_binding(&controls::BINDINGS, role, Action::BoardPlane)
+                .label
+                .to_owned()
+        } else if !flying
+            && !solo
+            && sim
+                .player(state.client.me())
+                .is_some_and(|p| extraction.at_post(p))
+        {
+            format!("In reach  /  Hold {}", action.label)
+        } else if !flying && extraction.lane != Lane::Blocked {
+            "Switchback  /  Cut to green".to_owned()
+        } else {
+            label.to_owned()
         }
-    }
-    if let Some(age) = extraction.line_age(tick) {
-        if extraction.line_open(tick) {
-            let seconds = (ExtractionPoint::LINE_TICKS - age).div_ceil(TICK_HZ);
-            let action =
-                controls::context_binding(&controls::BINDINGS, GcrContext::OnFoot, Action::Extract);
+    } else {
+        let mut message = label.to_owned();
+        let mut append = |line: &str| {
+            if !message.is_empty() {
+                message.push('\n');
+            }
+            message.push_str(line);
+        };
+        if let Some(a) = extraction.rattle.filter(recent) {
+            append(if a.hit { "RATTLE HIT" } else { "! RATTLE MISS" });
+        }
+        if let Some(a) = extraction.drop_line.filter(recent) {
+            if !a.hit {
+                append(if needs_line {
+                    "LINE MISS / Aim low through forks\nDrop on PLANE INBOUND"
+                } else {
+                    "LINE MISS"
+                });
+                tint = Color::srgb(1., 0.5, 0.3);
+            } else if !extraction.line_open(a.tick) {
+                append("LINE HIT");
+            } else if extraction.line_open(tick) {
+                append("LINE IN USE");
+            }
+        }
+        if let Some(left) = seconds {
             append(&format!(
-                "GREEN POST   {seconds}s\nOn foot, hold {}",
+                "GREEN POST   {left}s\nOn foot, hold {}",
                 action.label
             ));
-        } else if age < ExtractionPoint::LINE_TICKS + 3 * TICK_HZ {
+        } else if extraction
+            .line_age(tick)
+            .is_some_and(|age| age < ExtractionPoint::LINE_TICKS + 3 * TICK_HZ)
+        {
             append("LINE EXPIRED");
         }
-    }
+        message
+    };
     if text.0 != message {
         text.0 = message;
         color.0 = tint;
@@ -397,13 +458,25 @@ pub(super) fn update_bank(
 pub(super) fn update(
     state: NonSend<GameState>,
     origin: Res<RenderOrigin>,
-    mut gate: Single<&mut Transform, With<Gate>>,
+    gate: Single<(&Gate, &mut Transform)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     mut warning: Single<(&Warning, &mut Visibility)>,
     playing: Query<Entity, With<Knocks>>,
     mut commands: Commands,
 ) {
     let extraction = state.client.sim().extraction();
     let center = extraction.gate();
+    let (Gate(material), mut gate) = gate.into_inner();
+    let glow = if extraction.inbound {
+        LinearRgba::new(0.1, 3., 2., 1.)
+    } else if extraction.lane == Lane::Blocked {
+        LinearRgba::new(3., 0.04, 0., 1.)
+    } else {
+        LinearRgba::new(2., 0.9, 0.05, 1.)
+    };
+    if materials.get(material).is_some_and(|m| m.emissive != glow) {
+        materials.get_mut(material).unwrap().emissive = glow;
+    }
     gate.translation = world(center, ground_at(center) as f32 / UNIT as f32, *origin);
     gate.rotation =
         Quat::from_rotation_y(trig_client::turns_to_radians(extraction.gate_yaw.into()));
@@ -472,11 +545,39 @@ fn playback(world: &mut World, bytes: &[u8]) -> Option<Entity> {
 }
 
 #[test]
+fn switchback_sends_a_lone_runner_to_the_plane_before_the_ring() {
+    let me = PlayerId(0);
+    let mut app = hud_app(me);
+    app.add_systems(Update, update_bank);
+    let mut sim = net_proto::sim::Sim::new(7, &[me]);
+    for expected in ["Enter plane", "Switchback  /  Cut to green"] {
+        let mut snap = sim.core_snapshot();
+        snap.extraction.route = Route::Switchback;
+        snap.extraction.lane = Lane::Clear;
+        app.world_mut()
+            .non_send_mut::<GameState>()
+            .client
+            .apply_core_snapshot(snap);
+        app.update();
+        let world = app.world_mut();
+        let text = world
+            .query_filtered::<&Text, With<Bank>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(text.as_str(), expected);
+        sim.spawn_joining_player(PlayerId(1));
+    }
+}
+
+#[test]
 fn the_result_replaces_pass_prompts_until_retry() {
     let mut app = hud_app(PlayerId(0));
     app.add_systems(Update, update_bank);
     for (outcome, expected) in [
-        (Outcome::Extracted, "RESCUED  /  LINE CAUGHT"),
+        (
+            Outcome::Extracted,
+            "RESCUED  /  LINE CAUGHT\nNext up: Switchback",
+        ),
         (
             Outcome::Ongoing,
             "SALLY BLOCKS THE LANE\nRunner, rattle at launch point",

@@ -175,8 +175,8 @@ const fn player_heights(h: f32) -> i64 {
 
 const PLAYER_HEIGHT_FP: i64 = player_heights(1.0);
 
-/// How far up the layout's local +z the objective sits from the spawn line. Feel knob.
-const EXTRACTION_DISTANCE: i64 = (8.5 * UNIT as f64) as i64;
+const GATE_DISTANCE: i64 = 55 * UNIT / 10;
+const FAR_BANK_DISTANCE: i64 = (8.5 * UNIT as f64) as i64;
 
 /// Spacing between player spawn slots along the z=0 spawn line.
 pub const SPAWN_SLOT_PITCH: i64 = player_heights(2.0 / 1.8);
@@ -208,19 +208,20 @@ fn rotate(lx: i64, lz: i64, rot: i32) -> (i64, i64) {
 /// One line per layout draw, on whichever sim drew it — the HOST's line is the
 /// authoritative record (a remote client's sim is a placeholder the snapshots
 /// supersede, and it never restarts, so `restart` lines are host-only by
-/// construction). `seed` + the restart count reproduce the run exactly (rl#305).
+/// construction). The seed and restart count reproduce the frame. Wins select the route.
 fn log_spawn(seed: u64, frame: &SpawnFrame, extraction: ExtractionPoint, why: &str) {
     let (ox, oz) = frame.origin.to_meters();
     let (ex, ez) = extraction.pos.to_meters();
     let deg = frame.rot as f32 / trig::TURN as f32 * 360.0;
     tracing::info!(
         "rl#305 {why} spawn: seed={seed:#x} origin=({ox:.1}, {oz:.1}) m \
-         heading={deg:.0}° extraction=({ex:.1}, {ez:.1}) m"
+         heading={deg:.0}° extraction=({ex:.1}, {ez:.1}) m route={:?}",
+        extraction.route
     );
 }
 
 /// The run's spawn placement (rl#305): every layout point is authored in a local
-/// frame — spawn line along local x through the origin, objective up local +z — and
+/// frame — spawn line along local x through the origin, gate up local +z — and
 /// mapped through one translate+rotate drawn per run from the match seed, so each
 /// run opens at a fresh locale and heading on the tile. Mid-round joiners place
 /// through the SAME frame ([`Sim::spawn_joining_player`]), so the join line is the
@@ -234,7 +235,7 @@ struct SpawnFrame {
 
 /// Worst-case layout-local radius: the objective's local z plus the widest spawn line a
 /// u8 roster can form.
-const LAYOUT_LOCAL_RADIUS: i64 = EXTRACTION_DISTANCE + (u8::MAX as i64 / 2 + 1) * SPAWN_SLOT_PITCH;
+const LAYOUT_LOCAL_RADIUS: i64 = FAR_BANK_DISTANCE + (u8::MAX as i64 / 2 + 1) * SPAWN_SLOT_PITCH;
 
 impl SpawnFrame {
     /// Where a frame origin may land: the tile's half-span pulled in by
@@ -518,7 +519,30 @@ pub struct Attempt {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    FarBank,
+    Switchback,
+}
+
+impl Route {
+    pub(crate) fn forecast(self) -> u64 {
+        match self {
+            Self::FarBank => TICK_HZ * 3 / 2,
+            Self::Switchback => 7 * TICK_HZ / 10,
+        }
+    }
+
+    fn pickup(self) -> (i64, i64) {
+        match self {
+            Self::FarBank => (0, FAR_BANK_DISTANCE),
+            Self::Switchback => (7 * UNIT / 10, 19 * UNIT / 10),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtractionPoint {
+    pub route: Route,
     pub(crate) pos: Pos,
     pub gate_yaw: u16,
     pub inbound: bool,
@@ -541,16 +565,16 @@ impl ExtractionPoint {
     }
 
     pub fn gate(self) -> Pos {
-        let (x, z) = rotate(0, 3 * UNIT, self.gate_yaw.into());
+        let (side, forward) = self.route.pickup();
+        let (x, z) = rotate(side, forward - GATE_DISTANCE, self.gate_yaw.into());
         Pos {
             x: self.pos.x.saturating_sub(x),
             z: self.pos.z.saturating_sub(z),
         }
     }
 
-    // A runner needs about 33 seconds from the bank. The low pass takes about six.
+    // Far Bank takes about 33 seconds on foot. The low pass takes about six.
     pub const LINE_TICKS: u64 = 30 * TICK_HZ;
-    pub(crate) const FORECAST: u64 = TICK_HZ * 3 / 2;
 
     pub fn at_post(self, runner: Player) -> bool {
         runner.alt == 0
@@ -592,7 +616,7 @@ impl ExtractionPoint {
             -i32::from(self.gate_yaw),
         );
         let (vx, vz) = rotate(plane.vel.x, plane.vel.z, -i32::from(self.gate_yaw));
-        if z >= 0 || vz <= 0 || -z > vz * Self::FORECAST as i64 {
+        if z >= 0 || vz <= 0 || -z > vz * self.route.forecast() as i64 {
             return None;
         }
         // Compare at the fractional crossing tick (-z / vz), even on a fast pass.
@@ -648,7 +672,8 @@ impl Sim {
             players: sorted,
         };
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let (spawn_frame, players, extraction) = Self::spawn_state(&config, &mut rng);
+        let (spawn_frame, players, extraction) =
+            Self::spawn_state(&config, &mut rng, Route::FarBank);
         log_spawn(seed, &spawn_frame, extraction, "round");
         Self {
             tick: 0,
@@ -665,8 +690,13 @@ impl Sim {
     fn reset(&mut self) {
         // The rng is deliberately NOT reseeded here: each restart draws the NEXT
         // frame off the seed's stream (rl#305) — reseeding would replay the same
-        // layout every restart. Restarts stay deterministic in (seed, restart count).
-        let (frame, players, extraction) = Self::spawn_state(&self.config, &mut self.rng);
+        // frame every restart.
+        let route = match (self.outcome, self.extraction.route) {
+            (Outcome::Extracted, Route::FarBank) => Route::Switchback,
+            (Outcome::Extracted, Route::Switchback) => Route::FarBank,
+            (_, route) => route,
+        };
+        let (frame, players, extraction) = Self::spawn_state(&self.config, &mut self.rng, route);
         log_spawn(self.config.seed, &frame, extraction, "restart");
         self.spawn_frame = frame;
         self.players = players;
@@ -739,6 +769,7 @@ impl Sim {
     fn spawn_state(
         cfg: &RoundConfig,
         rng: &mut ChaCha8Rng,
+        route: Route,
     ) -> (SpawnFrame, BTreeMap<PlayerId, Player>, ExtractionPoint) {
         let frame = SpawnFrame::draw(rng, cfg.sally);
         let mut map = BTreeMap::new();
@@ -747,13 +778,15 @@ impl Sim {
             let x = (i as i64 - n / 2) * SPAWN_SLOT_PITCH;
             map.insert(
                 id,
-                // Facing local +z — the party opens looking at the objective,
+                // Facing local +z — the party opens looking at the gate,
                 // whatever heading the frame drew.
                 Player::standing(frame.place(x, 0), frame.rot, PlayerStatus::InPlay),
             );
         }
+        let (side, forward) = route.pickup();
         let extraction = ExtractionPoint {
-            pos: frame.place(0, EXTRACTION_DISTANCE),
+            route,
+            pos: frame.place(side, forward),
             gate_yaw: frame.rot as u16,
             inbound: false,
             lane: if cfg.sally {
@@ -1056,6 +1089,7 @@ impl Sim {
             h.write(&[*sliding as u8, *coyote, *buffer]);
         }
         let ExtractionPoint {
+            route,
             pos,
             gate_yaw,
             inbound,
@@ -1071,7 +1105,7 @@ impl Sim {
             h.write(&[attempt.is_some_and(|a| a.hit) as u8]);
         }
         h.write(&gate_yaw.to_le_bytes());
-        h.write(&[*inbound as u8]);
+        h.write(&[*route as u8, *inbound as u8]);
         h.write(&pos_bytes(*pos));
         h.write(&[outcome.tag()]);
         h.finish()
@@ -2074,6 +2108,61 @@ mod tests {
     }
 
     #[test]
+    fn winning_changes_the_run_and_release_but_retry_keeps_the_route() {
+        let mut sim = Sim::new(7, &players(2));
+        let pilot = PlayerId(0);
+        let runner = PlayerId(1);
+        let restart = |sim: &mut Sim| {
+            let mut inputs = neutral_for(sim);
+            inputs.get_mut(&pilot).unwrap().buttons = buttons::RESTART;
+            assert!(step_on_foot(sim, &inputs));
+            step_on_foot(sim, &neutral_for(sim));
+        };
+        let release = |sim: &mut Sim, ticks: i64| {
+            let frame = sim.spawn_frame;
+            let pos = frame.place(0, 55 * UNIT / 10 - ticks * UNIT / 10);
+            let (x, z) = rotate(0, UNIT / 10, frame.rot);
+            let plane = PilotPose {
+                kind: VehicleKind::Plane,
+                pos,
+                yaw: frame.rot,
+                alt: ground_at(sim.extraction.gate()) + UNIT / 2 - ground_at(pos),
+                vel: Vel { x, y: 0, z },
+            };
+            let mut input = neutral_for(sim);
+            input.get_mut(&pilot).unwrap().buttons = buttons::DROP_LINE;
+            sim.step(&input, &BTreeMap::from([(pilot, plane)]));
+            sim.extraction.drop_line.unwrap().hit
+        };
+        assert!(release(&mut sim, 30));
+        catch_line(&mut sim, runner);
+        restart(&mut sim);
+        assert_eq!(sim.extraction.route, Route::Switchback);
+        assert!(!release(&mut sim, 30));
+        assert_eq!(sim.extraction.line_arrival, None);
+        restart(&mut sim);
+        assert_eq!(
+            sim.extraction.pos(),
+            sim.spawn_frame.place(7 * UNIT / 10, 19 * UNIT / 10)
+        );
+        assert!(release(&mut sim, 15));
+        let snap = sim.core_snapshot();
+        assert_eq!(CoreSnapshot::from_bytes(&snap.to_bytes()).unwrap(), snap);
+        let mut inputs = neutral_for(&sim);
+        inputs.get_mut(&runner).unwrap().buttons = buttons::ACTION;
+        sim.players.get_mut(&runner).unwrap().pos = sim.spawn_frame.place(0, FAR_BANK_DISTANCE);
+        for _ in 0..20 {
+            step_on_foot(&mut sim, &inputs);
+        }
+        assert_eq!(sim.outcome, Outcome::Ongoing);
+        sim.players.get_mut(&runner).unwrap().pos = sim.extraction.pos;
+        step_on_foot(&mut sim, &inputs);
+        assert_eq!(sim.outcome, Outcome::Extracted);
+        restart(&mut sim);
+        assert_eq!(sim.extraction.route, Route::FarBank);
+    }
+
+    #[test]
     fn a_second_pass_cannot_delay_or_extend_the_line() {
         let mut sim = Sim::new(7, &players(1));
         sim.extraction.gate_yaw = 0;
@@ -2300,6 +2389,7 @@ mod tests {
         };
         let foot = PlayerId(0);
 
+        assert_ne!(hash_after(&|s| s.extraction.route = Route::Switchback), h0);
         assert_ne!(hash_after(&|s| s.extraction.gate_yaw ^= 1), h0);
         assert_ne!(hash_after(&|s| s.extraction.inbound = true), h0);
         assert_ne!(hash_after(&|s| s.extraction.line_arrival = Some(1)), h0);
@@ -2426,35 +2516,38 @@ mod tests {
     }
 
     #[test]
-    fn gate_forecast_reaches_one_and_a_half_seconds() {
-        let ex = ExtractionPoint {
-            pos: Pos { x: 0, z: 3 * UNIT },
-            gate_yaw: 0,
-            inbound: false,
-            lane: Lane::Absent,
-            rattle: None,
-            drop_line: None,
-            line_arrival: None,
-        };
-        let at = |ticks: i64| {
-            let pos = Pos {
-                x: 0,
-                z: -ticks * (UNIT / 10),
+    fn gate_forecast_includes_the_last_tick_of_each_approach() {
+        for (route, limit) in [(Route::FarBank, 45), (Route::Switchback, 21)] {
+            let ex = ExtractionPoint {
+                route,
+                pos: Pos { x: 0, z: 3 * UNIT },
+                gate_yaw: 0,
+                inbound: false,
+                lane: Lane::Absent,
+                rattle: None,
+                drop_line: None,
+                line_arrival: None,
             };
-            ex.crossing_ticks(&PilotPose {
-                kind: VehicleKind::Plane,
-                pos,
-                yaw: 0,
-                alt: ground_at(ex.gate()) + UNIT / 2 - ground_at(pos),
-                vel: Vel {
-                    x: 0,
-                    y: 0,
-                    z: UNIT / 10,
-                },
-            })
-        };
-        assert_eq!(at(45), Some(45));
-        assert_eq!(at(46), None);
+            let at = |ticks: i64| {
+                let pos = Pos {
+                    x: ex.gate().x,
+                    z: ex.gate().z - ticks * (UNIT / 10),
+                };
+                ex.crossing_ticks(&PilotPose {
+                    kind: VehicleKind::Plane,
+                    pos,
+                    yaw: 0,
+                    alt: ground_at(ex.gate()) + UNIT / 2 - ground_at(pos),
+                    vel: Vel {
+                        x: 0,
+                        y: 0,
+                        z: UNIT / 10,
+                    },
+                })
+            };
+            assert_eq!(at(limit), Some(limit as u64));
+            assert_eq!(at(limit + 1), None);
+        }
     }
 
     #[test]
@@ -2553,7 +2646,7 @@ mod tests {
     #[test]
     fn a_piloting_player_rides_its_craft() {
         let mut sim = Sim::new(0, &players(1));
-        let craft = sim.spawn_frame.place(0, EXTRACTION_DISTANCE / 2);
+        let craft = sim.spawn_frame.place(0, FAR_BANK_DISTANCE / 2);
         let pilots = BTreeMap::from([(
             PlayerId(0),
             PilotPose {

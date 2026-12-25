@@ -2,7 +2,7 @@ use super::driver::{GameState, LocalVehicle, RenderClock};
 use super::input::{CameraPitch, CameraYaw};
 use super::pose::Pose;
 use super::*;
-use net_proto::sim::{EXTRACT_RADIUS, UNIT};
+use net_proto::sim::{EXTRACT_RADIUS, Route, UNIT};
 
 #[derive(Component)]
 pub(super) struct Party;
@@ -15,6 +15,14 @@ pub(super) struct FpCamera;
 
 #[derive(Component)]
 pub(super) struct ExtractionPillar;
+
+#[derive(Component)]
+pub(super) struct Mast;
+
+#[derive(Component)]
+pub(super) struct ReturnLine;
+
+type CableFilter = (With<ReturnLine>, Without<ExtractionPillar>, Without<Mast>);
 
 #[derive(Component)]
 pub(super) struct Coaming;
@@ -87,26 +95,46 @@ fn pickup_mesh(pos: Pos, terrain: &crab_world::terrain::TerrainGrid) -> Mesh {
         *point = [dx, (y - floor) as f32 + 0.001, -dz];
     }
     ring.compute_smooth_normals();
-    ring.merge(
-        &Mesh::from(Cylinder::new(0.5 / 1.8 * PLAYER_HEIGHT, PILLAR_HEIGHT))
-            .translated_by(Vec3::Y * (PILLAR_HEIGHT * 0.5)),
-    )
-    .unwrap();
-    ring.merge(&Mesh::from(Cone::new(radius * 0.85, 0.08)).translated_by(Vec3::Y * PILLAR_HEIGHT))
-        .unwrap();
     ring
 }
 
 pub(super) fn place_extraction_pillar(
+    state: NonSend<GameState>,
     terrain: Res<crab_world::terrain::Terrain>,
     origin: Res<super::RenderOrigin>,
     mut meshes: ResMut<Assets<Mesh>>,
     pillar: Single<(&mut Mesh3d, &mut Transform), With<ExtractionPillar>>,
+    mut mast: Single<&mut Visibility, With<Mast>>,
+    line: Single<(&mut Visibility, &mut Transform), CableFilter>,
 ) {
+    let sim = state.client.sim();
+    let ex = sim.extraction();
+    let near = sim.player(state.client.me()).is_some_and(|p| {
+        let (x, z) = p.pos().rel_meters(ex.pos());
+        x.hypot(z) < 0.16
+    });
+    **mast = if near {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    let (mut visible, mut cable) = line.into_inner();
+    *visible = if ex.route == Route::Switchback
+        && (ex.line_open(sim.tick()) || sim.outcome() == Outcome::Extracted)
+    {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
     if origin.is_changed() {
         let (mut mesh, mut transform) = pillar.into_inner();
         mesh.0 = meshes.add(pickup_mesh(origin.0, &terrain));
         transform.translation = place_over(origin.0, 0., &terrain, *origin);
+        let start = place_over(ex.gate(), 0.36, &terrain, *origin);
+        let end = transform.translation + Vec3::Y * 0.09;
+        *cable = Transform::from_translation(start.midpoint(end))
+            .looking_at(end, Vec3::Y)
+            .with_scale(Vec3::new(0.009, 0.009, start.distance(end)));
     }
 }
 
@@ -126,6 +154,21 @@ pub(super) fn spawn_world(
         emissive: LinearRgba::new(0.0, 2.2, 0.4, 1.0),
         ..default()
     });
+    commands.spawn((
+        DespawnOnExit(AppPhase::Playing),
+        ReturnLine,
+        Mesh3d(meshes.add(Cuboid::default())),
+        MeshMaterial3d(beacon.clone()),
+        Visibility::Hidden,
+        bevy::light::NotShadowCaster,
+    ));
+    let mut mast = Mesh::from(Cylinder::new(0.5 / 1.8 * PLAYER_HEIGHT, PILLAR_HEIGHT))
+        .translated_by(Vec3::Y * (PILLAR_HEIGHT * 0.5));
+    mast.merge(
+        &Mesh::from(Cone::new(EXTRACT_RADIUS as f32 / UNIT as f32 * 0.85, 0.08))
+            .translated_by(Vec3::Y * PILLAR_HEIGHT),
+    )
+    .unwrap();
     commands
         .spawn((
             DespawnOnExit(AppPhase::Playing),
@@ -133,28 +176,35 @@ pub(super) fn spawn_world(
             Mesh3d::default(),
             MeshMaterial3d(beacon.clone()),
         ))
-        .with_children(|post| {
-            for (radius, y) in [(0.18, 0.48), (0.14, 0.55), (0.1, 0.62)] {
-                post.spawn((
-                    Mesh3d(meshes.add(Torus::new(radius - 0.009, radius + 0.009))),
-                    MeshMaterial3d(beacon.clone()),
-                    bevy::light::NotShadowCaster,
-                    Transform::from_xyz(0., y, 0.),
-                ));
-            }
-            for (radius, height, y) in [
-                (0.038, 0.055, 0.0275),
-                (0.028, 0.018, 0.075),
-                (0.018, 0.28, 0.24),
-                (0.028, 0.018, 0.405),
-                (0.038, 0.018, 0.44),
-            ] {
-                post.spawn((
-                    Mesh3d(meshes.add(Cylinder::new(radius, height))),
-                    MeshMaterial3d(casing.clone()),
-                    Transform::from_xyz(0., y, 0.),
-                ));
-            }
+        .with_children(|ring| {
+            ring.spawn((
+                Mast,
+                Mesh3d(meshes.add(mast)),
+                MeshMaterial3d(beacon.clone()),
+            ))
+            .with_children(|post| {
+                for (radius, y) in [(0.18, 0.48), (0.14, 0.55), (0.1, 0.62)] {
+                    post.spawn((
+                        Mesh3d(meshes.add(Torus::new(radius - 0.009, radius + 0.009))),
+                        MeshMaterial3d(beacon.clone()),
+                        bevy::light::NotShadowCaster,
+                        Transform::from_xyz(0., y, 0.),
+                    ));
+                }
+                for (radius, height, y) in [
+                    (0.038, 0.055, 0.0275),
+                    (0.028, 0.018, 0.075),
+                    (0.018, 0.28, 0.24),
+                    (0.028, 0.018, 0.405),
+                    (0.038, 0.018, 0.44),
+                ] {
+                    post.spawn((
+                        Mesh3d(meshes.add(Cylinder::new(radius, height))),
+                        MeshMaterial3d(casing.clone()),
+                        Transform::from_xyz(0., y, 0.),
+                    ));
+                }
+            });
         });
     commands.spawn((
         DespawnOnExit(AppPhase::Playing),
@@ -450,6 +500,7 @@ pub(super) fn track_tags(
         *visible = Visibility::Hidden;
         let progress;
         let (target, color, title, status) = match tag {
+            WorldTag::Sally if ex.route == Route::Switchback => continue,
             WorldTag::Sally => {
                 let Ok(root) = sally.single() else { continue };
                 (
@@ -464,7 +515,7 @@ pub(super) fn track_tags(
                     commands.entity(tag_entity).despawn();
                     continue;
                 };
-                if *visibility == Visibility::Hidden {
+                if *visibility == Visibility::Hidden || ex.route == Route::Switchback {
                     continue;
                 }
                 let runner = sim.player(id.0).unwrap();
@@ -493,6 +544,11 @@ pub(super) fn track_tags(
             }
             WorldTag::Pickup => {
                 let runner = sim.player(state.client.me());
+                if ex.route == Route::Switchback
+                    && (vehicle.kind().is_some() || runner.is_some_and(|p| ex.at_post(p)))
+                {
+                    continue;
+                }
                 let distance = if vehicle.kind().is_none()
                     && let Some(player) = runner
                 {
@@ -1115,6 +1171,8 @@ fn pickup_rim_follows_the_ground_at_horizontal_catch_radius() {
     .init_resource::<Assets<StandardMaterial>>()
     .add_systems(Startup, spawn_world)
     .add_systems(Update, place_extraction_pillar);
+    let me = PlayerId(0);
+    super::driver::install_round(app.world_mut(), ClientSim::new(7, &[me], me), None);
     for (x, z) in [
         (-2760., -1860.),
         (1275., -1350.),
@@ -1137,7 +1195,7 @@ fn pickup_rim_follows_the_ground_at_horizontal_catch_radius() {
         let (x, z) = (x as f64, z as f64);
         let floor = terrain.height_f64(x, z);
         assert_eq!(transform.translation, Vec3::Y * floor as f32);
-        assert!(points.iter().any(|p| p[1] >= PILLAR_HEIGHT));
+
         let mut rim = 0;
         for &[dx, y, dz] in points {
             let r = dx.hypot(dz) * UNIT as f32;
@@ -1149,5 +1207,18 @@ fn pickup_rim_follows_the_ground_at_horizontal_catch_radius() {
             }
         }
         assert!(rim >= 128);
+        let mast = world
+            .query_filtered::<&Mesh3d, With<Mast>>()
+            .single(world)
+            .unwrap();
+        let mesh = world.resource::<Assets<Mesh>>().get(&mast.0).unwrap();
+        assert!(
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                .unwrap()
+                .as_float3()
+                .unwrap()
+                .iter()
+                .any(|p| p[1] >= PILLAR_HEIGHT)
+        );
     }
 }

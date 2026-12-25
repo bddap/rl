@@ -23,11 +23,32 @@ The host must keep the session open, including on the result screen.
 The line countdown continues during a departure. If the round has ended,
 the next arrival sees the result and can start a rematch.
 
+## Playing both routes
+
+Start on **Far Bank**. Restart after a rescue to play **Switchback**.
+Rescue again to return to Far Bank. Restart during a run or after a crash
+to try the same route on fresh ground.
+
+On **Switchback**, leave the long straight to the plane. Pull the rattle
+if Sally is present. Sprint diagonally to the green ring, 1.9 m forward and 0.7 m to the
+side of the launch centre. Hold **Rattle / extract** there. The pilot flies *past* the runner
+to the forks. Wait for the knocks. The gate accepts a release only in the
+last 0.7 seconds of the projected approach. Dropping at the first Far Bank
+opportunity misses here. Press again on the signal. Watch for the forks
+to flash mint and **Line away** in the cockpit. A green cable connects the
+gate to the ring when the line opens. The mast disappears at close range
+so the runner can see the pass.
+
+Alone with Sally, pull at launch and fly the same late pass. Brake, exit and turn
+back toward the green ring on the launch side of the gate. Following the
+plane’s nose after the drop takes you farther away.
+
 ## Reading a pass
 
-Fly between the posts and below their gold forks. The gate stands 3 m
+Fly between the posts and below their gold forks. On Far Bank the gate stands 3 m
 before the green extraction post.
-The host projects the plane’s current velocity up to 1.5 seconds ahead.
+The host projects the plane’s current velocity up to 1.5 seconds ahead on
+Far Bank and 0.7 seconds on Switchback.
 When the plane’s centre is on course to pass between the posts below the
 forks, both players see **PLANE INBOUND** between two gold chevrons and
 hear two knocks. Turning wide or climbing above the forks clears the
@@ -35,7 +56,7 @@ warning.
 
 During your own approach warning, press left mouse or gamepad A in the
 plane to **Drop line**. The server checks the projected course at the
-press. Both players see **LINE HIT** for a path through
+press. On Far Bank both players see **LINE HIT** for a path through
 the forks or **LINE MISS** otherwise. Holding the button through a turn
 does not retry. The ship cannot drop a line. Hold Tab or Back to see
 the controls for the current role.
@@ -56,14 +77,14 @@ At the green post, hold **Rattle / extract** (left mouse or right trigger)
 on foot. A waiting runner can catch as soon as the line arrives. A runner
 who gets there later has until the 30-second countdown ends.
 
-Follow **PICKUP** to the green post. The rim of its ring marks the
+On Far Bank, follow **PICKUP** to the green post. The rim of its ring marks the
 catch radius, about 5.7 cm horizontally from the center of the post.
 **IN REACH** means your feet are on the ground inside or on that rim.
 Keep holding **Rattle / extract** while the line is on its way.
 **LINE OPEN** means it has arrived. Flying over the post cannot finish
 the round.
 
-In a pair, sprint for the green post as soon as you pull the rattle.
+In a Far Bank pair, sprint for the green post as soon as you pull the rattle.
 The run takes about 33 seconds. If the line arrives six seconds after the
 pull, you have about three seconds to correct course. The pilot should
 watch for **CENTRE LANE CLEAR** before flying low. Once the line is on
@@ -71,23 +92,23 @@ its way, **POST** on the runner’s marker shows the distance left to run.
 If **FLIGHT PATH BLOCKED** appears after the drop, the pilot should
 steer clear of Sally while the runner keeps sprinting for the post.
 
-Alone, pull the rattle, board the plane and make the same drop.
+Alone on Far Bank, pull the rattle, board the plane and make the same drop.
 **LINE HIT** confirms the drop. Check the lane too. A plane strike
 still ends the round. Keep the green post in sight as you brake,
 exit and sprint toward it. Allow room to land because you keep
 the plane’s momentum in the air.
 
-A missed drop leaves a delivered line in place. **LINE IN USE** means
-a second accurate drop cannot extend the countdown. After **LINE EXPIRED**,
-make another pass.
+A missed drop leaves a delivered line in place. A second accurate drop
+cannot extend the countdown. On Far Bank, watch for **LINE IN USE**.
+When the timer runs out, make another pass.
 
 ## Drawing Sally away
 
 With Sally enabled, stand within half a metre of the launch point and use
 **Rattle / extract** (left click or right trigger) to pull the bank
-rattle. Both players see **RATTLE HIT** or **RATTLE MISS**. After a
-miss, get back in range and press again. It works once per round. A gold ring pulses at the sound source.
-Follow the red SALLY label and distance. She walks toward the bank for up to
+rattle. On Far Bank both players see **RATTLE HIT** or **RATTLE MISS**. After a
+miss, get back in range and press again. It works once per round. A ring pulses at the sound source.
+On Far Bank, follow the red SALLY label and distance. She walks toward the bank for up to
 eight seconds, then heads back. Wait for **CENTRE LANE CLEAR** before
 committing to a low pass. Alone, pull first and board while she walks.
 
@@ -102,7 +123,7 @@ If a plane touches Sally first, everyone sees **FAILED / PLANE HIT SALLY**.
 The result stays up for teammates who join later, even if the runner leaves.
 A missed drop or an expired line still leaves time for another pass.
 
-Press **R** or gamepad **Start** to retry. Either player can restart the
+Press **R** or gamepad **Start** to restart. Either player can restart the
 whole group on a fresh approach. The result, line and diversion clear together.
 
 ## What happened on the hill
