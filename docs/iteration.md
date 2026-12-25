@@ -43,6 +43,38 @@ The 144 crab-world tests took 7585 s of the 400-test run, with zero ignored.
 Another loaded run at `8b09410` took 5734 s for those 144 after dependency
 debug information changed. Different load prevents attributing the difference.
 
+### Repeated native release edits
+
+For daily edits, keep one `nix-shell` open. Run
+`cargo build --release -p game` after each edit in the same target
+directory. Cargo keeps intermediate results
+for local crates. Allow room for them (772 MiB in one game build).
+The web bundle keeps incremental compilation off.
+
+A compiler wrapper that changes rustc flags between shells can erase the
+gain. With a fresh shell per edit the wrapper passed a different temporary
+path to rustc each time and all three comparisons missed the 25% target.
+In one shell the same wrapper gave 68, 27 and 24 s against 299, 287 and
+161 s. Load changed sharply during the second pair.
+
+To reproduce the table, use two trees at `c23cd0a` with separate targets.
+Set `incremental = true` under `[profile.release]` in one. Run each build
+in a fresh shell with `RUSTC_WRAPPER=` and `CARGO_BUILD_JOBS=6`.
+Start the empty targets together, then time one edit at a time including
+shell entry. Each row lists `PLANE_TOP_SPEED_MPS` values in run order,
+one per tree.
+
+| Build | Baseline seconds | Incremental seconds |
+|---|---:|---:|
+| Empty target | 5601.03 | 5445.65 |
+| Baseline first (9.13361 → 9.13362) | 296.35 | 58.97 |
+| Incremental first (9.13363 → 9.13364) | 301.60 | 63.43 |
+| Baseline first (9.13365 → 9.13366) | 330.35 | 62.89 |
+
+Use fresh values on repeat runs. Entry load was 55–59. CPU time fell from
+382–385 s to 32–33 s. Cold CPU time went from 6331 to 6363 s, so the
+small cold wall difference is weak evidence of any change.
+
 ### Policy iteration
 
 Use the rig step from `scripts/sally/sally.sh rig` with the pinned licensed

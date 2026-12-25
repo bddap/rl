@@ -51,6 +51,7 @@ opt-level = 3
 debug = false
 
 [profile.release]
+incremental = true
 strip = true
 
 # The shipped web bundle (rl#411 stage 6): the wasm is fetched whole on page load, so
@@ -58,6 +59,7 @@ strip = true
 # keep the plain release profile (mold + no LTO = fast iteration).
 [profile.web-release]
 inherits = "release"
+incremental = false
 lto = "thin"
 # "s" over 3: ~a third off the code section, and the wasm must stay well clear of
 # the host's 100 MB per-file ceiling as the game grows. Sim cost is a few percent;
