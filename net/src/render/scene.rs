@@ -427,6 +427,17 @@ pub(super) fn track_tags(
     let (camera, view) = *camera;
     let sim = state.client.sim();
     let ex = sim.extraction();
+    let post_range = |player: net_proto::sim::Player| {
+        let (dx, dz) = player.pos().rel_meters(ex.pos());
+        let metres = dx.hypot(dz);
+        if ex.at_post(player) {
+            "IN REACH".to_owned()
+        } else if metres < 1. {
+            format!("{:.1}cm", metres * 100.)
+        } else {
+            format!("{metres:.1}m")
+        }
+    };
     let line = if ex.line_open(sim.tick()) {
         Some((Color::srgb(0.38, 1., 0.76), "LINE OPEN"))
     } else if ex.line_in_flight(sim.tick()) {
@@ -437,6 +448,7 @@ pub(super) fn track_tags(
     let mut occupied = Vec::new();
     for (tag_entity, tag, mut node, mut text, mut tint, mut visible) in &mut tags {
         *visible = Visibility::Hidden;
+        let progress;
         let (target, color, title, status) = match tag {
             WorldTag::Sally => {
                 let Ok(root) = sally.single() else { continue };
@@ -456,8 +468,9 @@ pub(super) fn track_tags(
                     continue;
                 }
                 let runner = sim.player(id.0).unwrap();
-                let (color, status) = if let Some(delivery) = line {
-                    delivery
+                let (color, status) = if let Some((color, state)) = line {
+                    progress = format!("{state} / POST  {}", post_range(runner));
+                    (color, progress.as_str())
                 } else if ex.at_post(runner) {
                     (Color::srgb(1., 0.55, 0.35), "AT POST! NEEDS LINE")
                 } else if ex.within_line_sprint(runner.pos()) {
@@ -483,15 +496,7 @@ pub(super) fn track_tags(
                 let distance = if vehicle.kind().is_none()
                     && let Some(player) = runner
                 {
-                    let (dx, dz) = player.pos().rel_meters(ex.pos());
-                    let metres = dx.hypot(dz);
-                    if ex.at_post(player) {
-                        "IN REACH".to_owned()
-                    } else if metres < 1. {
-                        format!("{:.1}cm", metres * 100.)
-                    } else {
-                        format!("{metres:.1}m")
-                    }
+                    post_range(player)
                 } else {
                     format!("{:.1}m", pillar.translation.distance(view.translation))
                 };
@@ -948,6 +953,57 @@ fn sally_label_follows_the_root_and_clears_between_poses() {
             assert_eq!(*visible, Visibility::Hidden);
         }
     }
+}
+
+#[test]
+fn pilot_sees_runner_progress_after_delivery() {
+    let pilot = PlayerId(0);
+    let runner = PlayerId(1);
+    let mut sim = net_proto::sim::Sim::new(7, &[pilot, runner]);
+    let mut app = tag_view(pilot);
+    app.insert_resource(LocalVehicle::Flying {
+        kind: crab_world::vehicle::VehicleKind::Plane,
+        poses: default(),
+    });
+    let plane = super::inbound::inbound_plane(&sim, pilot);
+    let mut inputs = BTreeMap::from([
+        (pilot, Input::new(0., 0., 0., buttons::DROP_LINE)),
+        (runner, Input::default()),
+    ]);
+    sim.step(&inputs, &BTreeMap::from([(pilot, plane)]));
+    let mut check = |sim: &net_proto::sim::Sim, expected: &str| {
+        app.world_mut()
+            .non_send_mut::<GameState>()
+            .client
+            .apply_core_snapshot(sim.core_snapshot());
+        app.update();
+        let world = app.world_mut();
+        let (_, label, visibility) = world
+            .query::<(&WorldTag, &Text, &Visibility)>()
+            .iter(world)
+            .find(|(tag, ..)| matches!(tag, WorldTag::Runner(_)))
+            .unwrap();
+        assert_eq!(*visibility, Visibility::Visible);
+        assert!(label.ends_with(expected), "{}", label.0);
+    };
+    check(&sim, "LINE ON WAY / POST  8.5m");
+    inputs.insert(pilot, Input::default());
+    let at_post = net_proto::sim::PilotPose {
+        pos: sim.extraction().pos(),
+        alt: 0,
+        vel: default(),
+        ..plane
+    };
+    sim.step(&inputs, &BTreeMap::from([(runner, at_post)]));
+    while sim.extraction().line_in_flight(sim.tick()) {
+        sim.step(&inputs, &BTreeMap::new());
+    }
+    check(&sim, "LINE OPEN / POST  IN REACH");
+    let mut near = at_post;
+    near.pos.x += UNIT / 2;
+    sim.step(&inputs, &BTreeMap::from([(runner, near)]));
+    sim.step(&inputs, &BTreeMap::new());
+    check(&sim, "LINE OPEN / POST  50.0cm");
 }
 
 #[test]

@@ -40,7 +40,10 @@ the forks or **LINE MISS** otherwise. Holding the button through a turn
 does not retry. The ship cannot drop a line. Hold Tab or Back to see
 the controls for the current role.
 
-Both players hear a short buzz on a missed drop. Listen for a rising
+On the first straight, low approach, both players hear a short buzz if the
+pilot misses. A buzz before the two knocks means the pilot dropped early.
+Line up low between the forks and press again on **PLANE INBOUND**.
+Listen for a rising
 whistle when the line reaches the green post and a bell when the runner
 catches it. An immediate catch replaces the whistle with the bell.
 A crash means the plane struck Sally. These signals sound in the centre
@@ -63,7 +66,10 @@ the round.
 In a pair, sprint for the green post as soon as you pull the rattle.
 The run takes about 33 seconds. If the line arrives six seconds after the
 pull, you have about three seconds to correct course. The pilot should
-watch for **CENTRE LANE CLEAR** before flying low.
+watch for **CENTRE LANE CLEAR** before flying low. Once the line is on
+its way, **POST** on the runner’s marker shows the distance left to run.
+If **FLIGHT PATH BLOCKED** appears after the drop, the pilot should
+steer clear of Sally while the runner keeps sprinting for the post.
 
 Alone, pull the rattle, board the plane and make the same drop.
 **LINE HIT** confirms the drop. Check the lane too. A plane strike

@@ -340,10 +340,14 @@ pub(super) fn update_bank(
         return;
     }
     **retry = Visibility::Hidden;
+    let needs_line = !extraction.line_in_flight(tick) && !extraction.line_open(tick);
     let (label, mut tint) = match extraction.lane {
         Lane::Absent => ("", AMBER),
-        Lane::Blocked if extraction.rattled_at().is_none() => ("  SALLY BLOCKS THE LANE  ", AMBER),
-        Lane::Blocked => ("  BANK RATTLED  /  LANE BLOCKED  ", AMBER),
+        Lane::Blocked if needs_line && extraction.rattled_at().is_none() => (
+            "  SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
+            AMBER,
+        ),
+        Lane::Blocked => ("  FLIGHT PATH BLOCKED  ", AMBER),
         Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
     };
     let mut message = label.to_owned();
@@ -359,7 +363,11 @@ pub(super) fn update_bank(
     }
     if let Some(a) = extraction.drop_line.filter(recent) {
         if !a.hit {
-            append("! LINE MISS !");
+            append(if needs_line {
+                "LINE MISS / Aim low through forks\nDrop on PLANE INBOUND"
+            } else {
+                "LINE MISS"
+            });
             tint = Color::srgb(1., 0.5, 0.3);
         } else if !extraction.line_open(a.tick) {
             append("LINE HIT");
@@ -423,7 +431,7 @@ pub(super) fn update(
 }
 
 #[cfg(test)]
-fn inbound_plane(sim: &net_proto::sim::Sim, me: PlayerId) -> net_proto::sim::PilotPose {
+pub(super) fn inbound_plane(sim: &net_proto::sim::Sim, me: PlayerId) -> net_proto::sim::PilotPose {
     use crab_world::vehicle::VehicleKind;
     use net_proto::sim::{PilotPose, Vel};
     let pos = sim.player(me).unwrap().pos();
@@ -469,9 +477,15 @@ fn the_result_replaces_pass_prompts_until_retry() {
     app.add_systems(Update, update_bank);
     for (outcome, expected) in [
         (Outcome::Extracted, "RESCUED  /  LINE CAUGHT"),
-        (Outcome::Ongoing, "SALLY BLOCKS THE LANE"),
+        (
+            Outcome::Ongoing,
+            "SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
+        ),
         (Outcome::PlaneStrike, "FAILED  /  PLANE HIT SALLY"),
-        (Outcome::Ongoing, "SALLY BLOCKS THE LANE"),
+        (
+            Outcome::Ongoing,
+            "SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
+        ),
     ] {
         let mut state = app.world_mut().non_send_mut::<GameState>();
         let mut snap = state.client.core_snapshot();
@@ -546,7 +560,18 @@ fn the_last_second_cannot_promise_a_second_delivery() {
     let sound = check(&sim, open).unwrap();
     sim.step(&idle, &pilots);
     assert_eq!(check(&sim, open), Some(sound));
-    for _ in 0..ExtractionPoint::LINE_TICKS - 4 {
+    let mut wide = plane;
+    wide.pos.x += 20 * UNIT;
+    wide.vel = default();
+    sim.step(&release, &BTreeMap::from([(me, wide)]));
+    assert_eq!(
+        check(
+            &sim,
+            "LINE MISS\nGREEN POST   30s\nOn foot, hold Rattle / extract"
+        ),
+        Some(sound)
+    );
+    for _ in 0..ExtractionPoint::LINE_TICKS - 5 {
         sim.step(&idle, &pilots);
     }
     sim.step(&release, &pilots);
@@ -612,6 +637,7 @@ fn a_retry_silences_the_rattle_and_rearms_it() {
         (3, Some(1), Some(3)),
         (4, None, None),
         (5, Some(5), None),
+        (6, None, Some(6)),
     ] {
         let mut state = app.world_mut().non_send_mut::<GameState>();
         let mut snap = state.client.core_snapshot();
@@ -627,7 +653,11 @@ fn a_retry_silences_the_rattle_and_rearms_it() {
             .single(world)
             .unwrap();
         assert_eq!(label.contains("RATTLE HIT"), pull.is_some());
-        assert_eq!(label.contains("LINE MISS"), miss.is_some());
+        assert_eq!(
+            label.contains("LINE MISS / Aim low through forks\nDrop on PLANE INBOUND"),
+            miss.is_some()
+        );
+        assert_eq!(label.contains("FLIGHT PATH BLOCKED"), pull.is_some());
         let rattle = playback(world, include_bytes!("rattle.ogg"));
         let buzz = playback(world, include_bytes!("miss.ogg"));
         assert_eq!(rattle.is_some(), pull.is_some());
