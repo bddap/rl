@@ -199,6 +199,7 @@ pub(super) fn spawn_world(
 }
 
 fn coaming_mesh() -> Mesh {
+    use std::f32::consts::FRAC_PI_4;
     let strip = |x, y, width, height, angle, color: [f32; 4], depth: f32| {
         let mut mesh = Mesh::from(Cuboid::new(width, height, 0.015)).transformed_by(
             Transform::from_xyz(x, y, depth - 1.).with_rotation(Quat::from_rotation_z(angle)),
@@ -209,6 +210,7 @@ fn coaming_mesh() -> Mesh {
     let metal = [0.012, 0.027, 0.054, 1.];
     let rim = [0.08, 0.17, 0.24, 1.];
     let light = [0.11, 0.81, 1., 1.];
+    let amber = [1., 0.55, 0.08, 1.];
     let mut frame = strip(0., -0.438, 0.92, 0.14, 0., metal, 0.);
     let mut detail = |x, y, width, height, angle, color, depth| {
         frame
@@ -216,10 +218,24 @@ fn coaming_mesh() -> Mesh {
             .unwrap();
     };
     detail(0., -0.368, 0.94, 0.009, 0., rim, 0.007);
-    detail(0., -0.384, 0.46, 0.003, 0., light, 0.002);
+    detail(0., -0.374, 0.29, 0.067, 0., rim, 0.009);
+    detail(0., -0.374, 0.275, 0.055, 0., metal, 0.01);
+    detail(0., -0.37, 0.019, 0.019, FRAC_PI_4, amber, 0.011);
     for side in [-1., 1.] {
         let angle = side * 0.32;
         let rail = -0.305;
+        detail(side * 0.163, -0.37, 0.054, 0.067, -side * 0.6, rim, 0.008);
+        detail(side * 0.082, -0.37, 0.095, 0.004, 0., light, 0.011);
+        detail(
+            side * 0.026,
+            -0.379,
+            0.028,
+            0.004,
+            side * FRAC_PI_4,
+            light,
+            0.011,
+        );
+        detail(side * 0.21, -0.384, 0.04, 0.003, 0., light, 0.009);
         detail(side * 0.66, -0.38, 0.53, 0.15, angle, metal, 0.003);
         detail(side * 0.64, rail, 0.46, 0.012, angle, rim, 0.004);
         detail(side * 0.64, rail - 0.013, 0.40, 0.003, angle, light, 0.005);
@@ -232,7 +248,7 @@ fn coaming_mesh() -> Mesh {
                 0.022,
                 0.012,
                 angle,
-                [1., 0.55, 0.08, 1.],
+                amber,
                 0.006,
             );
             detail(
