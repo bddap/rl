@@ -179,6 +179,7 @@ pub(super) fn spawn_world(
         .with_children(|ring| {
             ring.spawn((
                 Mast,
+                Visibility::Inherited,
                 Mesh3d(meshes.add(mast)),
                 MeshMaterial3d(beacon.clone()),
             ))
