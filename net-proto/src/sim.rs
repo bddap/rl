@@ -546,6 +546,7 @@ pub struct ExtractionPoint {
     pub(crate) pos: Pos,
     pub gate_yaw: u16,
     pub inbound: bool,
+    pub hatchling_saved: bool,
     pub lane: Lane,
     pub rattle: Option<Attempt>,
     pub drop_line: Option<Attempt>,
@@ -566,7 +567,7 @@ impl ExtractionPoint {
 
     pub const SNAPPER_REACH: i64 = 8 * UNIT / 100;
 
-    fn behind_pickup(self, side: i64, forward: i64) -> Pos {
+    pub fn behind_pickup(self, side: i64, forward: i64) -> Pos {
         let (x, z) = rotate(side, forward, self.gate_yaw.into());
         Pos {
             x: self.pos.x.saturating_sub(x),
@@ -578,6 +579,11 @@ impl ExtractionPoint {
         (self.route == Route::FarBank).then(|| self.behind_pickup(0, 9 * UNIT / 10))
     }
 
+    pub fn hatchling(self) -> Option<Pos> {
+        (self.route == Route::FarBank && !self.hatchling_saved)
+            .then(|| self.behind_pickup(24 * UNIT / 100, 9 * UNIT / 10))
+    }
+
     pub fn gate(self) -> Pos {
         let (side, forward) = self.route.pickup();
         self.behind_pickup(side, forward - GATE_DISTANCE)
@@ -587,12 +593,16 @@ impl ExtractionPoint {
     pub const LINE_TICKS: u64 = 30 * TICK_HZ;
 
     pub fn at_post(self, runner: Player) -> bool {
+        Self::in_reach(runner, self.pos)
+    }
+
+    fn in_reach(runner: Player, target: Pos) -> bool {
         runner.alt == 0
             && within(
                 runner.pos.x,
                 runner.pos.z,
-                self.pos.x,
-                self.pos.z,
+                target.x,
+                target.z,
                 EXTRACT_RADIUS,
             )
     }
@@ -807,6 +817,7 @@ impl Sim {
             rattle: None,
             drop_line: None,
             line_arrival: None,
+            hatchling_saved: false,
         };
         (frame, map, extraction)
     }
@@ -915,6 +926,13 @@ impl Sim {
             {
                 p.status = PlayerStatus::Extracted;
                 caught = true;
+            } else if inputs[id].pressed(buttons::ACTION)
+                && self
+                    .extraction
+                    .hatchling()
+                    .is_some_and(|pos| ExtractionPoint::in_reach(*p, pos))
+            {
+                self.extraction.hatchling_saved = true;
             } else if inputs[id].pressed(buttons::RATTLE)
                 && self.extraction.lane != Lane::Absent
                 && self.extraction.rattled_at().is_none()
@@ -1119,6 +1137,7 @@ impl Sim {
             rattle,
             drop_line,
             line_arrival,
+            hatchling_saved,
         } = extraction;
         h.write(&line_arrival.unwrap_or_default().to_le_bytes());
         h.write(&[*lane as u8]);
@@ -1127,7 +1146,7 @@ impl Sim {
             h.write(&[attempt.is_some_and(|a| a.hit) as u8]);
         }
         h.write(&gate_yaw.to_le_bytes());
-        h.write(&[*route as u8, *inbound as u8]);
+        h.write(&[*route as u8, *inbound as u8, *hatchling_saved as u8]);
         h.write(&pos_bytes(*pos));
         h.write(&[outcome.tag()]);
         h.finish()
@@ -2260,6 +2279,52 @@ mod tests {
     }
 
     #[test]
+    fn the_hatchling_is_optional_and_counts_for_the_team_until_restart() {
+        let runner = PlayerId(1);
+        let mut sim = Sim::for_game(1234, &players(2), true);
+        let pos = sim.extraction.hatchling().unwrap();
+        let mut input = neutral_for(&sim);
+        sim.players.get_mut(&runner).unwrap().pos = pos;
+        step_on_foot(&mut sim, &input);
+        assert_eq!(sim.extraction.hatchling(), Some(pos));
+        input.get_mut(&runner).unwrap().buttons = buttons::ACTION;
+        sim.players.get_mut(&runner).unwrap().pos.x += EXTRACT_RADIUS + 1;
+        step_on_foot(&mut sim, &input);
+        assert!(!sim.extraction.hatchling_saved);
+        sim.players.get_mut(&runner).unwrap().pos = pos;
+        let mut aboard = sim.clone();
+        let plane = PilotPose {
+            kind: VehicleKind::Plane,
+            pos,
+            yaw: 0,
+            alt: 0,
+            vel: Vel::default(),
+        };
+        aboard.step(&input, &BTreeMap::from([(runner, plane)]));
+        assert!(!aboard.extraction.hatchling_saved);
+        let mut airborne = sim.clone();
+        airborne.players.get_mut(&runner).unwrap().alt = UNIT;
+        step_on_foot(&mut airborne, &input);
+        assert!(!airborne.extraction.hatchling_saved);
+        for take in [false, true] {
+            let mut round = sim.clone();
+            if take {
+                step_on_foot(&mut round, &input);
+                assert_eq!(round.extraction.hatchling(), None);
+                assert_eq!(round.outcome(), Outcome::Ongoing);
+            }
+            catch_line(&mut round, PlayerId(0));
+            let result = CoreSnapshot::from_bytes(&round.core_snapshot().to_bytes()).unwrap();
+            assert_eq!(result.outcome, Outcome::Extracted);
+            assert_eq!(result.extraction.hatchling_saved, take);
+            round.reset();
+            assert_eq!(round.extraction.route, Route::Switchback);
+            assert!(!round.extraction.hatchling_saved);
+            assert_eq!(round.extraction.hatchling(), None);
+        }
+    }
+
+    #[test]
     fn sprint_from_the_rattle_needs_a_detour_to_catch_an_early_line() {
         let runner = PlayerId(1);
         let mut sim = Sim::for_game(1234, &players(2), true);
@@ -2288,12 +2353,15 @@ mod tests {
                 .contains(&(range as i64))
         );
         assert_eq!(stopped.vel, Vel::default());
-        for side in [-1., 1.] {
+        for (side, steps, rescue) in [(-1., 14, false), (1., 14, false), (-1., 28, true)] {
             let mut around = sim.clone();
             let mut steer = input.clone();
-            for (strafe, forward, ticks) in
-                [(side, 0., 14), (0., 1., 28), (-side, 0., 14), (0., 1., 90)]
-            {
+            for (strafe, forward, ticks) in [
+                (side, 0., steps),
+                (0., 1., 28),
+                (-side, 1., steps),
+                (0., 1., 90),
+            ] {
                 steer.insert(
                     runner,
                     Input::new(strafe, forward, 0., buttons::SPRINT | buttons::ACTION),
@@ -2303,6 +2371,7 @@ mod tests {
                 }
             }
             assert_eq!(around.outcome, Outcome::Extracted);
+            assert_eq!(around.extraction.hatchling_saved, rescue);
         }
         for _ in 0..5 * TICK_HZ {
             step_on_foot(&mut sim, &input);
@@ -2469,6 +2538,7 @@ mod tests {
         assert_ne!(hash_after(&|s| s.extraction.route = Route::Switchback), h0);
         assert_ne!(hash_after(&|s| s.extraction.gate_yaw ^= 1), h0);
         assert_ne!(hash_after(&|s| s.extraction.inbound = true), h0);
+        assert_ne!(hash_after(&|s| s.extraction.hatchling_saved = true), h0);
         assert_ne!(hash_after(&|s| s.extraction.line_arrival = Some(1)), h0);
         assert_ne!(hash_after(&|s| s.tick += 1), h0, "tick must be hashed");
 
@@ -2604,6 +2674,7 @@ mod tests {
                 rattle: None,
                 drop_line: None,
                 line_arrival: None,
+                hatchling_saved: false,
             };
             let at = |ticks: i64| {
                 let pos = Pos {

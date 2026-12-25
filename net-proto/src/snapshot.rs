@@ -80,7 +80,11 @@ impl CoreSnapshot {
 
         out.extend_from_slice(&pos_bytes(self.extraction.pos()));
         out.extend_from_slice(&self.extraction.gate_yaw.to_le_bytes());
-        out.push((self.extraction.route as u8) << 1 | self.extraction.inbound as u8);
+        out.push(
+            (self.extraction.hatchling_saved as u8) << 2
+                | (self.extraction.route as u8) << 1
+                | self.extraction.inbound as u8,
+        );
         out.push(self.extraction.lane as u8);
         for attempt in [self.extraction.rattle, self.extraction.drop_line] {
             match attempt {
@@ -150,9 +154,11 @@ impl CoreSnapshot {
 
         let pos = pos_from_bytes(r.take()?);
         let gate_yaw = u16::from_le_bytes(r.take()?);
-        let (route, inbound) = match r.byte()? {
-            0 => (Route::FarBank, false),
-            1 => (Route::FarBank, true),
+        let flags = r.byte()?;
+        let hatchling_saved = flags & 4 != 0;
+        let (route, inbound) = match flags {
+            0 | 4 => (Route::FarBank, false),
+            1 | 5 => (Route::FarBank, true),
             2 => (Route::Switchback, false),
             3 => (Route::Switchback, true),
             _ => return Err(SnapshotDecodeError::BadTag),
@@ -224,6 +230,7 @@ impl CoreSnapshot {
                 rattle,
                 drop_line,
                 line_arrival,
+                hatchling_saved,
             },
             outcome,
             roster,
@@ -295,6 +302,19 @@ mod tests {
     fn bytes_roundtrip_is_exact() {
         let snap = sample();
         assert_eq!(CoreSnapshot::from_bytes(&snap.to_bytes()).unwrap(), snap);
+    }
+
+    #[test]
+    fn a_saved_hatchling_belongs_to_far_bank_even_during_another_pass() {
+        let mut snap = sample();
+        snap.extraction.hatchling_saved = true;
+        snap.extraction.inbound = true;
+        assert_eq!(CoreSnapshot::from_bytes(&snap.to_bytes()).unwrap(), snap);
+        snap.extraction.route = Route::Switchback;
+        assert_eq!(
+            CoreSnapshot::from_bytes(&snap.to_bytes()),
+            Err(SnapshotDecodeError::BadTag)
+        );
     }
 
     #[test]

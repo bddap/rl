@@ -141,7 +141,10 @@ pub(super) fn place_extraction_pillar(
 const SNAPPER_RADIUS: f32 = ExtractionPoint::SNAPPER_REACH as f32 / UNIT as f32;
 
 #[derive(Component)]
-pub(super) struct Snapper;
+pub(super) enum Crab {
+    Snapper,
+    Hatchling,
+}
 
 #[derive(Component)]
 pub(super) struct Pincer(f32);
@@ -150,19 +153,28 @@ pub(super) fn snapper_pose(
     state: NonSend<GameState>,
     terrain: Res<crab_world::terrain::Terrain>,
     origin: Res<super::RenderOrigin>,
-    body: Single<(&mut Transform, &mut Visibility), With<Snapper>>,
-    mut claws: Query<(&Pincer, &mut Transform), Without<Snapper>>,
+    mut bodies: Query<(&Crab, &mut Transform, &mut Visibility)>,
+    mut claws: Query<(&Pincer, &mut Transform), Without<Crab>>,
 ) {
     let sim = state.client.sim();
     let ex = sim.extraction();
-    let (mut pose, mut visible) = body.into_inner();
-    let Some(pos) = ex.snapper() else {
-        *visible = Visibility::Hidden;
-        return;
-    };
-    *visible = Visibility::Inherited;
-    pose.translation = place_over(pos, 0., &terrain, *origin);
-    pose.rotation = Quat::from_rotation_y(trig_client::turns_to_radians(ex.gate_yaw.into()));
+    for (crab, mut pose, mut visible) in &mut bodies {
+        let target = match crab {
+            Crab::Snapper => ex.snapper(),
+            Crab::Hatchling if ex.hatchling_saved && sim.outcome() == Outcome::Extracted => {
+                Some(ex.behind_pickup(0, -2 * EXTRACT_RADIUS))
+            }
+            Crab::Hatchling => ex.hatchling(),
+        };
+        let Some(pos) = target else {
+            *visible = Visibility::Hidden;
+            continue;
+        };
+        *visible = Visibility::Inherited;
+        pose.translation = place_over(pos, 0., &terrain, *origin);
+        pose.rotation = Quat::from_rotation_y(trig_client::turns_to_radians(ex.gate_yaw.into()));
+    }
+    let Some(pos) = ex.snapper() else { return };
     let alert = sim.players().any(|(_, p)| {
         let (x, z) = p.pos().rel_meters(pos);
         p.alt() == 0 && x.hypot(z) < 6. * SNAPPER_RADIUS
@@ -189,6 +201,11 @@ fn spawn_snapper(
         emissive: LinearRgba::new(0.65, 0.035, 0., 1.),
         ..default()
     });
+    let honey = materials.add(StandardMaterial {
+        base_color: Color::srgb(1., 0.8, 0.05),
+        emissive: LinearRgba::new(2., 1., 0.015, 1.),
+        ..default()
+    });
     let gold = materials.add(Color::srgb(1., 0.8, 0.16));
     let ink = materials.add(Color::srgb(0.035, 0.012, 0.08));
     let oval = |material: &Handle<StandardMaterial>, pos, size| {
@@ -198,47 +215,55 @@ fn spawn_snapper(
             Transform::from_translation(pos).with_scale(size),
         )
     };
-    commands
-        .spawn((
-            DespawnOnExit(AppPhase::Playing),
-            Snapper,
-            Transform::from_scale(Vec3::splat(SNAPPER_RADIUS)),
-            Visibility::Hidden,
-        ))
-        .with_children(|body| {
-            body.spawn(oval(&coral, Vec3::Y * 0.28, Vec3::new(0.61, 0.34, 0.49)));
-            for s in [-1., 1.] {
-                for z in [-0.23, 0.08, 0.39] {
-                    let mut leg = oval(
-                        &ink,
-                        Vec3::new(s * 0.59, 0.12, z),
-                        Vec3::new(0.37, 0.06, 0.08),
-                    );
-                    leg.2.rotate_z(-s * 0.5);
-                    body.spawn(leg);
-                }
-                let eye = Vec3::new(s * 0.23, 0.59, -0.24);
-                body.spawn(oval(&gold, eye, Vec3::splat(0.16)));
-                body.spawn(oval(&ink, eye - Vec3::Z * 0.105, Vec3::splat(0.095)));
-                body.spawn((
-                    Pincer(s),
-                    Transform::from_xyz(s * 0.32, 0.31, -0.39),
-                    Visibility::Inherited,
-                ))
-                .with_children(|claw| {
-                    claw.spawn(oval(&coral, Vec3::X * s * 0.33, Vec3::new(0.32, 0.2, 0.2)));
-                    for y in [-1., 1.] {
-                        let mut tip = oval(
-                            &gold,
-                            Vec3::new(s * 0.31, y * 0.14, -0.19),
-                            Vec3::new(0.1, 0.08, 0.2),
+    for (crab, shell, radius) in [
+        (Crab::Snapper, coral, SNAPPER_RADIUS),
+        (Crab::Hatchling, honey, 0.032),
+    ] {
+        let guard = matches!(crab, Crab::Snapper);
+        commands
+            .spawn((
+                DespawnOnExit(AppPhase::Playing),
+                crab,
+                Transform::from_scale(Vec3::splat(radius)),
+                Visibility::Hidden,
+            ))
+            .with_children(|body| {
+                body.spawn(oval(&shell, Vec3::Y * 0.28, Vec3::new(0.61, 0.34, 0.49)));
+                for s in [-1., 1.] {
+                    for z in [-0.23, 0.08, 0.39] {
+                        let mut leg = oval(
+                            &ink,
+                            Vec3::new(s * 0.59, 0.12, z),
+                            Vec3::new(0.37, 0.06, 0.08),
                         );
-                        tip.2.rotate_x(y * 0.23);
-                        claw.spawn(tip);
+                        leg.2.rotate_z(-s * 0.5);
+                        body.spawn(leg);
                     }
-                });
-            }
-        });
+                    let eye = Vec3::new(s * 0.23, 0.59, -0.24);
+                    body.spawn(oval(&gold, eye, Vec3::splat(0.16)));
+                    body.spawn(oval(&ink, eye - Vec3::Z * 0.105, Vec3::splat(0.095)));
+                    let mut arm = body.spawn((
+                        Transform::from_xyz(s * 0.32, 0.31, -0.39),
+                        Visibility::Inherited,
+                    ));
+                    if guard {
+                        arm.insert(Pincer(s));
+                    }
+                    arm.with_children(|claw| {
+                        claw.spawn(oval(&shell, Vec3::X * s * 0.33, Vec3::new(0.32, 0.2, 0.2)));
+                        for y in [-1., 1.] {
+                            let mut tip = oval(
+                                &gold,
+                                Vec3::new(s * 0.31, y * 0.14, -0.19),
+                                Vec3::new(0.1, 0.08, 0.2),
+                            );
+                            tip.2.rotate_x(y * 0.23);
+                            claw.spawn(tip);
+                        }
+                    });
+                }
+            });
+    }
 }
 
 pub(super) fn spawn_world(
@@ -664,7 +689,7 @@ pub(super) fn track_tags(
                 (
                     pillar.translation,
                     Color::srgb(0.38, 1., 0.56),
-                    format!("PICKUP  {distance}"),
+                    format!("GREEN POST  {distance}"),
                     line.map_or("NEEDS LINE", |(_, status)| status),
                 )
             }
@@ -1202,7 +1227,7 @@ fn party_follows_snapshots_through_departure_rejoin_and_retry() {
                 runners.push(id);
             }
             assert_eq!(pickups.len(), 1);
-            assert!(pickups[0].starts_with("PICKUP"));
+            assert!(pickups[0].starts_with("GREEN POST"));
             assert_eq!(
                 pickups[0].contains("IN REACH"),
                 sim.extraction().at_post(sim.player(local).unwrap())

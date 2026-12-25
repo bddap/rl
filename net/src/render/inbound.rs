@@ -332,6 +332,9 @@ pub(super) fn update_bank(
         Outcome::Ongoing => None,
         Outcome::Extracted => Some((
             match extraction.route {
+                Route::FarBank if extraction.hatchling_saved => {
+                    "DOUBLE RESCUE  /  HATCHLING SAFE\nNext up: Switchback"
+                }
                 Route::FarBank => "RESCUED  /  LINE CAUGHT\nNext up: Switchback",
                 Route::Switchback => "RESCUED  /  LINE CAUGHT\nNext up: Far Bank",
             },
@@ -354,6 +357,8 @@ pub(super) fn update_bank(
             "  SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
             AMBER,
         ),
+        Lane::Blocked if !needs_line && vehicle.kind().is_none() => ("", AMBER),
+        Lane::Blocked if !needs_line => ("  PILOT: AVOID SALLY  ", AMBER),
         Lane::Blocked => ("  FLIGHT PATH BLOCKED  ", AMBER),
         Lane::Clear => ("  CENTRE LANE CLEAR  ", Color::srgb(0.35, 1., 0.7)),
     };
@@ -419,6 +424,24 @@ pub(super) fn update_bank(
             }
             message.push_str(line);
         };
+        if extraction.hatchling_saved {
+            append("HATCHLING ABOARD");
+        } else if vehicle.kind().is_none()
+            && let Some(runner) = sim.player(state.client.me())
+            && let Some(pos) = extraction.hatchling()
+        {
+            let (x, z) = runner.pos().rel_meters(pos);
+            let distance = x.hypot(z);
+            if distance < 1.5 {
+                append(&format!(
+                    "Optional: gold hatchling  {:.0}cm",
+                    distance * 100.
+                ));
+                if seconds.is_none() {
+                    append(&format!("Hold {}", action.label));
+                }
+            }
+        }
         if let Some(a) = extraction.rattle.filter(recent) {
             append(if a.hit { "RATTLE HIT" } else { "! RATTLE MISS" });
         }
@@ -573,17 +596,30 @@ fn switchback_sends_a_lone_runner_to_the_plane_before_the_ring() {
 fn the_result_replaces_pass_prompts_until_retry() {
     let mut app = hud_app(PlayerId(0));
     app.add_systems(Update, update_bank);
-    for (outcome, expected) in [
+    for (saved, outcome, expected) in [
         (
+            true,
+            Outcome::Extracted,
+            "DOUBLE RESCUE  /  HATCHLING SAFE\nNext up: Switchback",
+        ),
+        (
+            false,
+            Outcome::Ongoing,
+            "SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
+        ),
+        (
+            false,
             Outcome::Extracted,
             "RESCUED  /  LINE CAUGHT\nNext up: Switchback",
         ),
         (
+            false,
             Outcome::Ongoing,
             "SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
         ),
-        (Outcome::PlaneStrike, "FAILED  /  PLANE HIT SALLY"),
+        (true, Outcome::PlaneStrike, "FAILED  /  PLANE HIT SALLY"),
         (
+            false,
             Outcome::Ongoing,
             "SALLY BLOCKS THE LANE\nRunner, rattle at launch point",
         ),
@@ -592,6 +628,7 @@ fn the_result_replaces_pass_prompts_until_retry() {
         let mut snap = state.client.core_snapshot();
         snap.tick += 1;
         snap.extraction.lane = Lane::Blocked;
+        snap.extraction.hatchling_saved = saved;
         snap.outcome = outcome;
         let decided = outcome != Outcome::Ongoing;
         snap.extraction.drop_line = decided.then_some(net_proto::sim::Attempt {

@@ -77,7 +77,7 @@ At the green post, hold **Rattle / extract** (left mouse or right trigger)
 on foot. A waiting runner can catch as soon as the line arrives. A runner
 who gets there later has until the 30-second countdown ends.
 
-On Far Bank, follow **PICKUP** to the green post. The rim of its ring marks the
+On Far Bank, follow **GREEN POST**. The rim of its ring marks the
 catch radius, about 5.7 cm horizontally from the center of the post.
 **IN REACH** means your feet are on the ground inside or on that rim.
 Keep holding **Rattle / extract** while the line is on its way.
@@ -90,12 +90,19 @@ If it stops you, step sideways beyond its 8 cm reach before turning toward
 the ring. Once the line opens, the countdown keeps running even if
 you’re blocked.
 
+For a second rescue, swing wide on the right as you approach from launch.
+Hold **Rattle / extract** on foot beside the gold hatchling, 24 cm to the
+right of the snapper. Once **HATCHLING ABOARD** appears, either player
+on foot can catch the line at the green post.
+The detour costs time on the same countdown. If time is tight, go straight
+for the ring after dodging the snapper.
+
 In a Far Bank pair, sprint for the green post as soon as you pull the rattle.
 The run takes about 33 seconds. If the line arrives six seconds after the
 pull, you have about three seconds to correct course. The pilot should
 watch for **CENTRE LANE CLEAR** before flying low. Once the line is on
 its way, **POST** on the runner’s marker shows the distance left to run.
-If **FLIGHT PATH BLOCKED** appears after the drop, the pilot should
+If **PILOT: AVOID SALLY** appears after the drop, the pilot should
 steer clear of Sally while the runner keeps sprinting for the post.
 
 Alone on Far Bank, pull the rattle, board the plane and make the same drop.
@@ -125,12 +132,14 @@ A wide or turning plane can still hit her.
 ## Ending a round
 
 Catch the line on foot and everyone sees **RESCUED / LINE CAUGHT**.
+Bring the hatchling along for **DOUBLE RESCUE / HATCHLING SAFE**.
 If a plane touches Sally first, everyone sees **FAILED / PLANE HIT SALLY**.
 The result stays up for teammates who join later, even if the runner leaves.
 A missed drop or an expired line still leaves time for another pass.
 
 Press **R** or gamepad **Start** to restart. Either player can restart the
-whole group on a fresh approach. The result, line and diversion clear together.
+whole group on a fresh approach. Restart clears the result, line, diversion
+and hatchling pickup.
 
 ## What happened on the hill
 
@@ -248,8 +257,6 @@ After spending the decoy, a lone pilot may have to abandon the approach
 and retry the hill. Waiting to sound it lets a pair take the later pass. Teach this on a
 straight approach with room for two passes, then bend the next approach
 behind a ridge so the runner must signal before the pilot sees the pad.
-Let a later optional second rescue cost the remaining pass and change
-the ending. Keep the first win complete on its own.
 
 **Prediction.** After a visible miss, at least three of five new pairs
 will change the lure timing or flight path without coaching and save the
