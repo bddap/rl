@@ -45,9 +45,14 @@ the controls for the current role.
 A hit sends the line through the forks at the projected crossing time.
 At the green post, hold **Rattle / extract** (left mouse or right trigger)
 on foot. A waiting runner can catch as soon as the line arrives. A runner
-who gets there later has until the 30-second countdown ends. Stay on the
-ground within about 5.7 cm of the post. Flying over it cannot finish the
-round.
+who gets there later has until the 30-second countdown ends.
+
+Follow **PICKUP** to the green post. The rim of its ring marks the
+catch radius, about 5.7 cm horizontally from the center of the post.
+**IN REACH** means your feet are on the ground inside or on that rim.
+Keep holding **Rattle / extract** while the line is on its way.
+**LINE OPEN** means it has arrived. Flying over the post cannot finish
+the round.
 
 In a pair, sprint for the green post as soon as you pull the rattle.
 The run takes about 33 seconds. If the line arrives six seconds after the
