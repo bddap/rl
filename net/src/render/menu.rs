@@ -303,23 +303,26 @@ fn apply_action(
             start_forming(state, &StartChoice::Host, next);
             true
         }
-        MenuAction::Join => {
+        MenuAction::Join | MenuAction::JoinLive => {
             let trimmed = state.code_input.trim();
-            let host = if trimmed.is_empty() {
-                None
-            } else {
-                match trimmed.parse::<EndpointId>() {
-                    Ok(id) => Some(id),
-                    Err(_) => {
-                        state.error = Some("That join code isn't a valid endpoint id.".into());
-                        state.nav = MenuNav::Chooser {
-                            focus: ChooserItem::Join,
-                        };
-                        return false;
-                    }
+            match trimmed.parse::<EndpointId>() {
+                Ok(id) if action == MenuAction::JoinLive => join_round(state, id, next),
+                Ok(id) => start_forming(state, &StartChoice::Join(Some(id)), next),
+                Err(_) if trimmed.is_empty() && action == MenuAction::Join => {
+                    start_forming(state, &StartChoice::Join(None), next);
                 }
-            };
-            start_forming(state, &StartChoice::Join(host), next);
+                Err(_) => {
+                    state.error = Some("Enter the full code from the host’s lobby.".into());
+                    state.nav = MenuNav::Chooser {
+                        focus: if action == MenuAction::JoinLive {
+                            ChooserItem::JoinLive
+                        } else {
+                            ChooserItem::Join
+                        },
+                    };
+                    return false;
+                }
+            }
             true
         }
         MenuAction::StartNetworked => {
@@ -329,10 +332,6 @@ fn apply_action(
             false
         }
         MenuAction::StartSolo => {
-            if let Some(f) = &mut state.forming {
-                f.cancel();
-            }
-            state.forming = None;
             state.error = None;
             pending.0 = Some(
                 super::app::start_round(menu::solo_round(state.seed, state.stamp))
@@ -363,14 +362,16 @@ fn apply_action(
                 state.nav = MenuNav::new();
                 return false;
             };
-            state.error = None;
-            // Poll-driven: begin kicks off the bind, the dial fires when it lands,
-            // poll_rejoin pumps it per frame — no thread (rl#411/rl#412).
-            state.rejoining = Some(net_loop::JoinDriver::begin(state.seed, host, state.stamp));
-            next.set(AppPhase::Connecting);
+            join_round(state, host, next);
             true
         }
     }
+}
+
+fn join_round(state: &mut MenuState, host: EndpointId, next: &mut NextState<AppPhase>) {
+    state.error = None;
+    state.rejoining = Some(net_loop::JoinDriver::begin(state.seed, host, state.stamp));
+    next.set(AppPhase::Connecting);
 }
 
 fn poll_formation(
@@ -422,7 +423,7 @@ fn poll_rejoin(
             );
         }
         Ok(JoinResult::Refused(reason)) => {
-            state.error = Some(format!("The host refused our rejoin: {reason}"));
+            state.error = Some(format!("The host refused our join: {reason}"));
             // Forming is transient ("try again in a few seconds") — keep last_host so
             // OnEnter(Menu) reopens the rejoin offer; the other refusals are terminal.
             if reason != net_proto::server::Refusal::Forming {
@@ -440,7 +441,7 @@ fn poll_rejoin(
             next.set(AppPhase::Menu);
         }
         Err(e) => {
-            state.error = Some(format!("Rejoin failed: {e:#}"));
+            state.error = Some(format!("Join failed: {e:#}"));
             next.set(AppPhase::Menu);
         }
     }
@@ -485,7 +486,10 @@ fn draw_chooser(ctx: &egui::Context, state: &mut MenuState) -> Option<ChooserIte
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
             ui.heading("Giant Crab Rescue");
-            ui.label("Reach the green pillar to extract.");
+            ui.label("Runner — sprint to the green post and catch the line.");
+            ui.label("Pilot — fly low through the forks. Drop on PLANE INBOUND.");
+            ui.label("If Sally blocks the lane, rattle at launch before the pass.");
+            ui.label("Alone, land after the drop and catch on foot.");
             ui.separator();
 
             if ui
@@ -506,20 +510,26 @@ fn draw_chooser(ctx: &egui::Context, state: &mut MenuState) -> Option<ChooserIte
             }
 
             ui.separator();
-            ui.label("…or join someone on your LAN:");
+            ui.label("Join a lobby or a round already in play:");
             ui.horizontal(|ui| {
                 ui.label("Join code:");
                 ui.add(
                     egui::TextEdit::singleline(&mut state.code_input)
                         .desired_width(260.0)
-                        .hint_text("paste host code (optional)"),
+                        .hint_text("host code (optional for LAN lobby)"),
                 );
             });
             if ui
-                .selectable_label(focus == ChooserItem::Join, "Join a match")
+                .selectable_label(focus == ChooserItem::Join, "Join lobby")
                 .clicked()
             {
                 clicked = Some(ChooserItem::Join);
+            }
+            if ui
+                .selectable_label(focus == ChooserItem::JoinLive, "Join running round by code")
+                .clicked()
+            {
+                clicked = Some(ChooserItem::JoinLive);
             }
 
             ui.separator();
@@ -576,12 +586,12 @@ fn draw_disconnected(ctx: &egui::Context, state: &MenuState) -> Option<Disconnec
 
 fn draw_rejoining(ctx: &egui::Context, state: &MenuState) -> bool {
     let mut clicked = false;
-    egui::Window::new("Rejoining")
+    egui::Window::new("Joining")
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
-            ui.heading("Rejoining the match…");
+            ui.heading("Joining the match…");
             if let Some(host) = state.last_host {
                 ui.label(format!("Dialing host {}…", host.fmt_short()));
             }
@@ -612,7 +622,7 @@ fn draw_lobby(ctx: &egui::Context, state: &MenuState, lobby: &[EndpointId]) -> O
         .show(ctx, |ui| {
             if hosting {
                 ui.heading("Hosting a match");
-                ui.label("Share this join code (or others can find you on the LAN):");
+                ui.label("Share this code for the lobby or save it for a late join:");
                 match display_code {
                     Some(code) => {
                         let mut code_str = code.to_string();
@@ -638,10 +648,11 @@ fn draw_lobby(ctx: &egui::Context, state: &MenuState, lobby: &[EndpointId]) -> O
             lobby_roster(ui, lobby, state.forming.as_ref().and_then(|f| f.my_id()));
 
             ui.separator();
-            if hosting {
-                let solo = lobby.len() <= 1;
-                let label = if solo {
-                    "Start (solo — nobody has joined)"
+            if hosting && lobby.is_empty() {
+                ui.spinner();
+            } else if hosting {
+                let label = if lobby.len() == 1 {
+                    "Start now (code stays open)"
                 } else {
                     "Start the match"
                 };

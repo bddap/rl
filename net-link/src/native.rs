@@ -15,7 +15,7 @@ use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
 use n0_future::StreamExt;
 use tokio::sync::mpsc;
 
-use crate::{Links, Session, locked, spawn_router, transport_config, wire_connection};
+use crate::{Discovery, Links, Session, locked, spawn_router, transport_config, wire_connection};
 
 static SERVICE_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -38,7 +38,7 @@ const PUBLISH_SETTLE: Duration = Duration::from_millis(300);
 /// runs on, the accept router, and the mDNS auto-dial task.
 pub(crate) struct Guts {
     _router: iroh::protocol::Router,
-    discovery: tokio::task::JoinHandle<()>,
+    discovery: Option<tokio::task::JoinHandle<()>>,
     rt: tokio::runtime::Runtime,
 }
 
@@ -54,7 +54,9 @@ impl Guts {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.guts.discovery.abort();
+        if let Some(task) = &self.guts.discovery {
+            task.abort();
+        }
         // Idempotent with an explicit `close` — the graceful paths close first; this
         // guarantees the endpoint never drops unclosed (iroh logs that at ERROR) even on
         // early-exit paths.
@@ -74,8 +76,8 @@ impl Session {
 /// own, local socket ops), so the pending resolves on its first poll.
 pub(crate) struct Pending(Option<Result<Session>>);
 
-pub(crate) fn begin_bind() -> Pending {
-    Pending(Some(start_session()))
+pub(crate) fn begin_bind(mode: Discovery) -> Pending {
+    Pending(Some(start(mode)))
 }
 
 impl Pending {
@@ -85,14 +87,19 @@ impl Pending {
 }
 
 pub fn start_session() -> Result<Session> {
+    start(Discovery::Lobby)
+}
+
+fn start(mode: Discovery) -> Result<Session> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let (endpoint, mdns) = rt.block_on(bind_endpoint())?;
+    let (endpoint, mdns) = rt.block_on(bind_endpoint(mode))?;
     Ok(crate::assemble(endpoint, move |endpoint, inbox, links| {
         let guard = rt.enter();
         let router = spawn_router(endpoint, inbox.clone(), links.clone());
-        let discovery = tokio::spawn(discovery_task(mdns, endpoint.clone(), inbox, links));
+        let discovery = (mode == Discovery::Lobby)
+            .then(|| tokio::spawn(discovery_task(mdns, endpoint.clone(), inbox, links)));
         drop(guard);
         Guts {
             _router: router,
@@ -138,13 +145,14 @@ async fn discovery_task(
     }
 }
 
-async fn bind_endpoint() -> Result<(Endpoint, MdnsAddressLookup)> {
+async fn bind_endpoint(mode: Discovery) -> Result<(Endpoint, MdnsAddressLookup)> {
     let endpoint = Endpoint::builder(presets::N0)
         .transport_config(transport_config())
         .bind()
         .await
         .context("binding iroh endpoint")?;
     let mdns = MdnsAddressLookup::builder()
+        .advertise(mode == Discovery::Lobby)
         .service_name(service_name())
         .build(endpoint.id())
         .context("starting mDNS discovery")?;
@@ -152,6 +160,10 @@ async fn bind_endpoint() -> Result<(Endpoint, MdnsAddressLookup)> {
         .address_lookup()
         .context("endpoint has no address lookup registry")?
         .add(mdns.clone());
+
+    if mode == Discovery::LookupOnly {
+        return Ok((endpoint, mdns));
+    }
 
     // Publish our LAN address once a direct addr exists — in the background, so "is
     // networking up?" is a discovery property, never a boot gate: a session binds

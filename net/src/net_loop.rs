@@ -601,7 +601,7 @@ impl JoinDriver {
             seed,
             stamp,
             state: JoinState::Binding {
-                pending: net_link::bind_session(),
+                pending: net_link::bind_session(net_link::Discovery::LookupOnly),
             },
         }
     }

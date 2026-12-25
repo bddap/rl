@@ -60,11 +60,16 @@ impl PendingSession {
     }
 }
 
-/// Begin binding a session — poll the returned
-/// [`PendingSession`] from the frame loop. Native callers with a thread to block
-/// (CLI paths) use [`start_session`] instead.
-pub fn bind_session() -> PendingSession {
-    PendingSession(platform::begin_bind())
+/// Live admission sends a single request. A competing discovery dial could
+/// replace its stream before the welcome arrives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Discovery {
+    Lobby,
+    LookupOnly,
+}
+
+pub fn bind_session(discovery: Discovery) -> PendingSession {
+    PendingSession(platform::begin_bind(discovery))
 }
 
 #[derive(Debug, Clone)]

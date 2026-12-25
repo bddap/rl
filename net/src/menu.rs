@@ -13,8 +13,6 @@ pub enum StartChoice {
     Join(Option<EndpointId>),
 }
 
-const NET_EXPECT: usize = 2;
-
 /// Where a [`Formation`] is in its life. The session bind is pollable — async on web,
 /// resolved-on-first-poll native ([`net_link::bind_session`]) — so the lobby
 /// has a pre-session phase on BOTH platforms: one path, no wasm fork (rl#412).
@@ -143,10 +141,6 @@ impl Formation {
     }
 
     pub fn request_start(&mut self) {
-        // A joiner's press is inert in the CORE (`Membership::set_starting` no-ops
-        // outside host mode, rl#94 liveness) — no second guard here. A press while
-        // still BINDING is inert too: the lobby UI can't render Start before the
-        // session lands (lobby_len is 0), so there is nothing to arm yet.
         if let Some(FormState::Live { driver, .. }) = self.state.as_mut() {
             driver.set_starting();
         }
@@ -176,7 +170,7 @@ pub fn begin(choice: &StartChoice, seed: u64, stamp: net_proto::SyncStamp) -> Fo
     };
     Formation {
         state: Some(FormState::Binding {
-            pending: net_link::bind_session(),
+            pending: net_link::bind_session(net_link::Discovery::Lobby),
         }),
         role,
         cancelled: false,
@@ -192,9 +186,7 @@ fn open_lobby(session: Session, role: Role, stamp: net_proto::SyncStamp, now_ms:
         // joiner cancels out), matching the discovery-may-still-find-them semantics.
         let _ = session.dial(host);
     }
-    let driver = Box::new(FormationDriver::lobby(
-        &session, role, NET_EXPECT, stamp, now_ms,
-    ));
+    let driver = Box::new(FormationDriver::lobby(&session, role, 1, stamp, now_ms));
     FormState::Live { session, driver }
 }
 
@@ -231,10 +223,9 @@ pub fn solo_round(seed: u64, stamp: net_proto::SyncStamp) -> ReadyMatch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChooserItem {
     Host,
-    /// Straight into a solo round — no session, no lobby, ZERO network. The one
-    /// entry a browser build can take today, and an instant offline start on native.
     Solo,
     Join,
+    JoinLive,
     Quit,
 }
 
@@ -263,6 +254,7 @@ pub enum MenuAction {
     None,
     Host,
     Join,
+    JoinLive,
     StartNetworked,
     StartSolo,
     Cancel,
@@ -315,7 +307,8 @@ impl MenuNav {
                         ChooserItem::Host => ChooserItem::Quit,
                         ChooserItem::Solo => ChooserItem::Host,
                         ChooserItem::Join => ChooserItem::Solo,
-                        ChooserItem::Quit => ChooserItem::Join,
+                        ChooserItem::Quit => ChooserItem::JoinLive,
+                        ChooserItem::JoinLive => ChooserItem::Join,
                     };
                     MenuAction::None
                 }
@@ -323,7 +316,8 @@ impl MenuNav {
                     *focus = match focus {
                         ChooserItem::Host => ChooserItem::Solo,
                         ChooserItem::Solo => ChooserItem::Join,
-                        ChooserItem::Join => ChooserItem::Quit,
+                        ChooserItem::Join => ChooserItem::JoinLive,
+                        ChooserItem::JoinLive => ChooserItem::Quit,
                         ChooserItem::Quit => ChooserItem::Host,
                     };
                     MenuAction::None
@@ -340,6 +334,10 @@ impl MenuNav {
                     ChooserItem::Join => {
                         *self = MenuNav::lobby(false);
                         MenuAction::Join
+                    }
+                    ChooserItem::JoinLive => {
+                        *self = MenuNav::Rejoining;
+                        MenuAction::JoinLive
                     }
                     ChooserItem::Quit => MenuAction::Quit,
                 },
@@ -360,14 +358,8 @@ impl MenuNav {
                     MenuAction::None
                 }
                 MenuInput::Confirm => match focus {
-                    LobbyItem::Start => {
-                        if lobby_len <= 1 {
-                            *self = MenuNav::new();
-                            MenuAction::StartSolo
-                        } else {
-                            MenuAction::StartNetworked
-                        }
-                    }
+                    LobbyItem::Start if lobby_len == 0 => MenuAction::None,
+                    LobbyItem::Start => MenuAction::StartNetworked,
                     LobbyItem::Cancel => {
                         *self = MenuNav::new();
                         MenuAction::Cancel
@@ -448,6 +440,67 @@ mod tests {
     use super::*;
     use net_proto::SyncStamp;
     use net_proto::membership::{BEAT_EVERY_MS, HostClaim, STABLE_FOR_MS};
+
+    #[test]
+    fn host_keeps_the_invite_open_for_late_join_and_return() {
+        let _serial = crate::real_net_serial();
+        let stamp = SyncStamp::local();
+        let mut host = begin(&StartChoice::Host, 7, stamp);
+        let mut clock = Lockstep::default();
+        assert!(clock.poll(&mut [&mut host])[0].is_none());
+        let code = host.display_code().unwrap();
+        let mut nav = MenuNav::lobby(true);
+        assert_eq!(nav.step(MenuInput::Confirm, 1), MenuAction::StartNetworked);
+        host.request_start();
+        let result = wait_for("host to start alone", || {
+            clock.poll(&mut [&mut host]).remove(0)
+        })
+        .unwrap();
+        let MatchResult::Joined(joined) = result else {
+            panic!("lost the invitation")
+        };
+        let (mut client, net) = *joined;
+        let mut host = net_loop::Coordinator::for_round(
+            Some(net),
+            client.peers(),
+            client.me(),
+            client.sim().clone(),
+        );
+        for _ in 0..2 {
+            let observer = net_link::start_session().unwrap();
+            let mut join = net_loop::JoinDriver::begin(8, code, stamp);
+            let result = wait_for("live admission", || {
+                host.exchange(client.submit_local_input(Default::default(), None))
+                    .unwrap();
+                host.server_mut().unwrap().step_next(Default::default());
+                join.pump()
+            })
+            .unwrap();
+            let net_loop::JoinResult::Joined(peer) = result else {
+                panic!("join failed")
+            };
+            assert_ne!(peer.0.me(), client.me());
+            assert_eq!(host.server().unwrap().roster().len(), 2);
+            let witness = net_link::start_session().unwrap();
+            wait_for("concurrent LAN discovery", || {
+                (observer.connected_peers().contains(&witness.endpoint_id())
+                    && observer.connected_peers().contains(&code))
+                .then_some(())
+            });
+            assert_eq!(
+                observer.connected_peers().len(),
+                2,
+                "only host and witness should be advertised"
+            );
+            drop(peer);
+            wait_for("departure", || {
+                host.exchange(client.submit_local_input(Default::default(), None))
+                    .unwrap();
+                host.server_mut().unwrap().step_next(Default::default());
+                (host.server().unwrap().roster().len() == 1).then_some(())
+            });
+        }
+    }
 
     /// Poll `f` until it yields, failing past the hang guard.
     fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
@@ -675,7 +728,7 @@ mod tests {
     }
 
     #[test]
-    fn chooser_cycles_host_solo_join_quit() {
+    fn chooser_cycles_in_display_order() {
         let mut nav = MenuNav::new();
         assert_eq!(
             nav,
@@ -686,6 +739,7 @@ mod tests {
         for expected in [
             ChooserItem::Solo,
             ChooserItem::Join,
+            ChooserItem::JoinLive,
             ChooserItem::Quit,
             ChooserItem::Host,
         ] {
@@ -694,6 +748,7 @@ mod tests {
         }
         for expected in [
             ChooserItem::Quit,
+            ChooserItem::JoinLive,
             ChooserItem::Join,
             ChooserItem::Solo,
             ChooserItem::Host,
@@ -733,13 +788,6 @@ mod tests {
             "Quit doesn't change screens — the app is exiting"
         );
 
-        // Down past Solo and Join reaches it too.
-        let mut nav = MenuNav::new();
-        nav.step(MenuInput::Down, 0);
-        nav.step(MenuInput::Down, 0);
-        nav.step(MenuInput::Down, 0);
-        assert_eq!(nav.step(MenuInput::Confirm, 0), MenuAction::Quit);
-
         // Back highlights Quit but never exits by itself — quitting stays two presses.
         let mut nav = MenuNav::new();
         assert_eq!(nav.step(MenuInput::Back, 0), MenuAction::None);
@@ -750,6 +798,17 @@ mod tests {
             }
         );
         assert_eq!(nav.step(MenuInput::Confirm, 0), MenuAction::Quit);
+    }
+
+    #[test]
+    fn live_join_can_be_cancelled() {
+        let mut nav = MenuNav::new();
+        nav.step(MenuInput::Down, 0);
+        nav.step(MenuInput::Down, 0);
+        nav.step(MenuInput::Down, 0);
+        assert_eq!(nav.step(MenuInput::Confirm, 0), MenuAction::JoinLive);
+        assert_eq!(nav, MenuNav::Rejoining);
+        assert_eq!(nav.step(MenuInput::Back, 0), MenuAction::Cancel);
     }
 
     #[test]
@@ -771,13 +830,9 @@ mod tests {
     }
 
     #[test]
-    fn host_start_resolves_solo_vs_networked_by_roster() {
-        let mut alone = MenuNav::lobby(true);
-        assert_eq!(alone.step(MenuInput::Confirm, 1), MenuAction::StartSolo);
-        assert_eq!(alone, MenuNav::new(), "solo Start resets to the chooser");
-
+    fn host_waits_for_bind_before_start() {
         let mut empty = MenuNav::lobby(true);
-        assert_eq!(empty.step(MenuInput::Confirm, 0), MenuAction::StartSolo);
+        assert_eq!(empty.step(MenuInput::Confirm, 0), MenuAction::None);
 
         let mut networked = MenuNav::lobby(true);
         assert_eq!(

@@ -9,6 +9,20 @@ This is the design for #448 and #452. The forked gate, approach warning and
 [diversion with Sally](policy.md#install-sally-for-the-native-game) are playable.
 The drop and catch are playable. The shelter and tide are proposals.
 
+## Playing together
+
+Choose **Host** and share the code in the lobby. Before launch, teammates
+choose **Join lobby**. They can leave the code blank on the same LAN.
+Wait for both players in the roster to start together, or start alone and
+keep the code for later. **Play solo (offline)** accepts no connections.
+
+Once the host starts the round, enter the full code in **Join code** and
+choose **Join running round by code**. On **Connection lost**, choose
+**Rejoin the match** to reconnect without entering the code again.
+The host must keep the session open, including on the result screen.
+The line countdown continues during a departure. If the round has ended,
+the next arrival sees the result and can start a rematch.
+
 ## Reading a pass
 
 Fly between the posts and below their gold forks. The gate stands 3 m

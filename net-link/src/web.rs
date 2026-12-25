@@ -60,7 +60,7 @@ async fn start_session() -> Result<Session> {
 /// its verdict comes back over a same-thread channel the poll drains.
 pub(crate) struct Pending(std::sync::mpsc::Receiver<Result<Session>>);
 
-pub(crate) fn begin_bind() -> Pending {
+pub(crate) fn begin_bind(_: crate::Discovery) -> Pending {
     let (tx, rx) = std::sync::mpsc::channel();
     n0_future::task::spawn(async move {
         // A send after the receiver is dropped (bind abandoned) just drops the
