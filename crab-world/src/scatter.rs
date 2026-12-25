@@ -26,22 +26,22 @@ use crate::terrain::{Terrain, TerrainGrid, biome};
 
 /// Chunk edge in meters. Small enough that a boundary crossing spawns a thin,
 /// hitch-free sliver; big enough that the bookkeeping set stays tiny.
-const CHUNK_M: f32 = 24.0;
+const CHUNK_M: f32 = 3.0;
 
 /// Chunks whose center is inside this radius of the camera exist. Fade ends at
 /// [`FADE_M`].1 + half a chunk diagonal before this, so spawn-in is never visible.
-const SPAWN_RADIUS_M: f32 = 96.0;
+const SPAWN_RADIUS_M: f32 = 12.0;
 
 /// Dither-fade band (meters from camera): fully there below .0, gone past .1.
-/// Deliberately short — past ~70 m a tuft is sub-pixel and reads as speckle noise
+/// Deliberately short — past ~9 m a tuft is sub-pixel and reads as speckle noise
 /// (shimmer in motion), so the fade removes it before it degenerates.
-const FADE_M: (f32, f32) = (45.0, 75.0);
+const FADE_M: (f32, f32) = (6.0, 9.0);
 
 /// Camera height above the ground past which no scatter exists — at plane altitude
 /// every instance would be culled by [`FADE_M`] anyway, so skip the churn entirely.
 /// A hysteresis pair (enter below .0, clear above .1): one threshold would respawn
 /// and despawn the whole ~50-chunk disc every frame for a camera hovering at it.
-const ALTITUDE_CUTOFF_M: (f32, f32) = (100.0, 140.0);
+const ALTITUDE_CUTOFF_M: (f32, f32) = (12.0, 16.0);
 
 /// Chunk spawns per frame, so a teleport (or the first camera frame) amortizes its
 /// full-disc fill over a few frames instead of hitching one — the fade band hides
@@ -128,34 +128,38 @@ fn setup_scatter_assets(
     });
 }
 
-/// One tuft: a ring of leaning single-triangle blades, all normals up (the classic
-/// grass trick — blades shade like the ground they stand on instead of flashing
-/// dark backfaces), vertex colors darkening toward the base. Instances vary by
-/// yaw + uniform scale only, which is enough to hide that they share a mesh.
 fn tuft_mesh() -> Mesh {
-    const BLADES: usize = 7;
-    let mut positions = Vec::with_capacity(BLADES * 3);
-    let mut colors = Vec::with_capacity(BLADES * 3);
+    const BLADES: usize = 13;
+    let mut positions = Vec::new();
+    let mut colors = Vec::new();
+    let mut indices = Vec::new();
     for i in 0..BLADES {
         let r = |k: i32| rand01(hash3(i as i32, 304, k));
         let yaw = (i as f32 / BLADES as f32) * TAU + 0.6 * (r(0) - 0.5);
         let dir = Vec2::from_angle(yaw);
-        let height = 0.20 + 0.30 * r(1);
-        let lean = (0.12 + 0.38 * r(2)) * height;
-        let side = Vec2::new(-dir.y, dir.x) * 0.032;
-        let base = dir * 0.02;
-        let tip = base + dir * lean;
-        positions.push([base.x + side.x, 0.0, base.y + side.y]);
-        positions.push([base.x - side.x, 0.0, base.y - side.y]);
-        positions.push([tip.x, height, tip.y]);
-        colors.extend([
-            [0.8, 0.8, 0.75, 1.0],
-            [0.8, 0.8, 0.75, 1.0],
-            [1.0, 1.0, 0.9, 1.0],
-        ]);
+        let height = 0.009 + 0.012 * r(1);
+        let lean = (0.18 + 0.65 * r(2)) * height;
+        let side = Vec2::new(-dir.y, dir.x) * 0.0008;
+        let base = dir * (0.004 * r(3));
+        let start = positions.len() as u32;
+        for t in [0., 0.4, 0.75, 1.] {
+            let center = base + dir * lean * t * t;
+            let shade = 0.23 + t * (0.5 + 0.45 * r(4));
+            for sign in [-1., 1.] {
+                let point = center + side * sign * (1. - t * t);
+                positions.push([point.x, height * t, point.y]);
+                colors.push([shade, shade, shade * (0.8 + t * 0.5), 1.]);
+                if t == 1. {
+                    break;
+                }
+            }
+        }
+        for j in start..start + 5 {
+            let flip = (j - start) % 2;
+            indices.extend([j + flip, j + 1 - flip, j + 2]);
+        }
     }
     let normals = vec![[0.0, 1.0, 0.0]; positions.len()];
-    let indices = (0..positions.len() as u32).collect::<Vec<_>>();
     Mesh::new(PrimitiveTopology::TriangleList, default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
@@ -166,7 +170,7 @@ fn tuft_mesh() -> Mesh {
 /// One pebble: a coarse icosphere; instances squash it per-axis so no two read
 /// identical.
 fn pebble_mesh() -> Mesh {
-    Sphere::new(0.055)
+    Sphere::new(0.006)
         .mesh()
         .ico(0)
         .expect("0 subdivisions is always valid")
@@ -174,8 +178,7 @@ fn pebble_mesh() -> Mesh {
 
 /// The deterministic contents of one chunk, kinds weighted by the biome at each point.
 fn chunk_instances(terrain: &TerrainGrid, chunk: IVec2) -> Vec<(Kind, Transform)> {
-    // A leaning blade can reach (0.02 + 0.5 * 0.5) * 1.8 m from its root.
-    let limit = Vec2::new(terrain.extent_x(), terrain.extent_z()) * 0.5 - 0.5;
+    let limit = Vec2::new(terrain.extent_x(), terrain.extent_z()) * 0.5 - 0.04;
     let mut out = Vec::new();
     for i in 0..CANDIDATES_PER_CHUNK {
         let r = |k: i32| rand01(hash3(chunk.x, chunk.y, (i as i32) * 16 + k));
@@ -211,7 +214,7 @@ fn chunk_instances(terrain: &TerrainGrid, chunk: IVec2) -> Vec<(Kind, Transform)
             kind,
             Transform {
                 // A hair below grade so a blade base never floats off a slope.
-                translation: Vec3::new(x, h - 0.02, z),
+                translation: Vec3::new(x, h - 0.001, z),
                 rotation: Quat::from_rotation_y(r(7) * TAU),
                 scale,
             },
@@ -274,9 +277,7 @@ fn update_scatter(
         return;
     };
     // The camera lives in the render frame (world − anchor, rl#354); chunk coords
-    // and instance placement are ABSOLUTE world, so add the anchor back here and
-    // subtract it once per chunk parent below. The mm-scale f32 rounding this costs
-    // selects chunks and grounds tufts — both far coarser than a millimeter.
+    // and instance placement are absolute, so add the anchor back here.
     let cam = cam + Vec3::new(anchor.0.x, 0.0, anchor.0.y);
     let cam_xz = Vec2::new(cam.x, cam.z);
     let above = cam.y - terrain.height(cam.x, cam.z);
@@ -389,20 +390,34 @@ mod tests {
         }
     }
 
-    /// Every instance stands ON the collider surface (render matches physics): the
-    /// sampled height at its xz, minus the deliberate 2 cm sink.
     #[test]
-    fn instances_sit_on_the_physics_surface() {
+    fn scatter_breaks_the_surface_but_stays_below_eye_level() {
         let g = TerrainGrid::gcr();
-        let mut checked = 0;
+        let tuft = tuft_mesh();
+        let pebble = pebble_mesh();
+        let mut seen = [false; 2];
         for chunk in [IVec2::ZERO, IVec2::new(-5, 9), IVec2::new(40, -33)] {
-            for (_, tf) in chunk_instances(&g, chunk) {
+            for (kind, tf) in chunk_instances(&g, chunk) {
                 let surface = g.height(tf.translation.x, tf.translation.z);
-                assert!((tf.translation.y - (surface - 0.02)).abs() < 1e-4);
-                checked += 1;
+                let stone = kind == Kind::Pebble;
+                let mesh = if stone { &pebble } else { &tuft };
+                let vertices = mesh
+                    .attribute(Mesh::ATTRIBUTE_POSITION)
+                    .unwrap()
+                    .as_float3()
+                    .unwrap();
+                let top = vertices
+                    .iter()
+                    .map(|v| tf.transform_point(Vec3::from(*v)).y - surface)
+                    .fold(f32::NEG_INFINITY, f32::max);
+                assert!(
+                    tf.translation.y < surface && top > 0. && top < 0.045,
+                    "{kind:?} {top}"
+                );
+                seen[stone as usize] = true;
             }
         }
-        assert!(checked > 20, "only {checked} instances across 3 chunks");
+        assert!(seen[0] && seen[1]);
     }
 
     /// The origin plateau (dry-grass band) grows mostly straw tufts; deep valleys
@@ -423,7 +438,7 @@ mod tests {
     #[test]
     fn chunk_disc_follows_the_camera_and_planes_get_none() {
         let near = wanted_chunks(Vec2::new(100.0, -50.0), 2.0, ALTITUDE_CUTOFF_M.0);
-        assert!(near.contains(&IVec2::new(4, -3)), "camera's own chunk");
+        assert!(near.contains(&IVec2::new(33, -17)), "camera's own chunk");
         // All within the radius (+ half a diagonal) of the camera.
         for c in &near {
             let center = (c.as_vec2() + 0.5) * CHUNK_M;

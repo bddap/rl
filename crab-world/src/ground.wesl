@@ -68,17 +68,25 @@ fn fragment(
     let tuft = smoothstep(0.15, 0.75, drift) * veg * footprint_fade(1.4, fw);
     rgb *= 1.0 - 0.30 * strengths.y * tuft;
 
-    // Sedimentary strata on steep faces, so cliffs read as layered rock instead of
-    // smeared vertex tint.
-    let strata_mask = smoothstep(0.25, 0.55, steep);
-    let strata = vnoise(vec2(wp.y / 7.0, (p.x + p.y) * 0.012), 41u);
-    rgb *= 1.0 + 0.35 * strata_mask * strata * footprint_fade(7.0, fw_y);
+    // Horizontal detail stretches into streaks on steep slopes.
+    let cliff = smoothstep(0.06, 0.38, steep);
+    var grain = fine_color(p, fw, strengths.y);
+    if cliff > 0.0 {
+        let cliff_fw = max(fw, fw_y);
+        let normal = in.world_normal;
+        let side = normal.x * normal.x / max(dot(normal.xz, normal.xz), 0.0001);
+        let rock = mix(vnoise(wp.xy / 1.7, 41u), vnoise(wp.zy / 1.7, 42u), side);
+        let seams = 1.0 - smoothstep(0.01, 0.15, abs(rock));
+        rgb *= 1.0 + cliff * (0.38 * rock - 0.32 * seams) * footprint_fade(1.7, cliff_fw);
+        grain = mix(grain, mix(fine_color(wp.xy, cliff_fw, strengths.y),
+            fine_color(wp.zy, cliff_fw, strengths.y), side), cliff);
+    }
 
     // max(): the octave stack's extreme negative tail can sum past -1, and a
     // negative multiplier inverts color under lighting — floor at black.
-    rgb *= max(1.0 + fine_color(p, fw, strengths.y), 0.0);
+    rgb *= max(1.0 + grain, 0.0);
     pbr_input.material.base_color = vec4(rgb * GROUND_REFLECTANCE, pbr_input.material.base_color.a);
-    pbr_input.N = relief_normal(p, fw, pbr_input.N, strengths.z);
+    pbr_input.N = relief_normal(p, fw, pbr_input.N, strengths.z * (1.0 - cliff));
 
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,

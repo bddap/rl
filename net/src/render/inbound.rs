@@ -64,12 +64,14 @@ pub(super) fn spawn(
             for side in [-1., 1.] {
                 let x = side * (half + 0.02);
                 root.spawn((
+                    bevy::light::NotShadowCaster,
                     Mesh3d(post.clone()),
                     MeshMaterial3d(metal.clone()),
                     Transform::from_xyz(x, height * 0.5 - 0.1, 0.),
                 ));
                 for direction in [-1., 1.] {
                     root.spawn((
+                        bevy::light::NotShadowCaster,
                         Mesh3d(tip.clone()),
                         MeshMaterial3d(metal.clone()),
                         Transform::from_xyz(x + direction * 0.075, height + 0.1, 0.)

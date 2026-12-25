@@ -59,7 +59,8 @@ struct View {
 }
 
 pub(super) fn install(app: &mut App, assets: SallyAssets) {
-    app.add_systems(FixedLast, crossing);
+    app.add_systems(FixedLast, crossing)
+        .add_systems(Update, light_shell);
     let root = Dir::default();
     root.insert_asset(std::path::Path::new("sally.glb"), assets.glb);
     app.register_asset_source(
@@ -222,6 +223,23 @@ pub(super) fn capture(world: &World) -> Option<SallyPose> {
             }
         })),
     })
+}
+
+fn light_shell(
+    sally: Res<Sally>,
+    skins: Query<&MeshMaterial3d<StandardMaterial>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(view) = &sally.view else { return };
+    let Ok(handle) = skins.get(view.skin) else {
+        return;
+    };
+    if let Some(mut shell) = materials.get_mut(&handle.0)
+        && shell.emissive == LinearRgba::BLACK
+    {
+        shell.emissive_texture = shell.base_color_texture.clone();
+        shell.emissive = LinearRgba::new(2.6, 0.95, 0.55, 1.);
+    }
 }
 
 fn skin(world: &mut World) -> View {
@@ -390,6 +408,29 @@ pub(super) mod tests {
             view: Some(view),
         });
         skin
+    }
+
+    #[test]
+    fn only_the_loaded_shell_glows_with_its_own_pattern() {
+        let mut app = App::new();
+        app.init_resource::<Assets<StandardMaterial>>()
+            .add_systems(Update, light_shell);
+        let skin = install_fixture(app.world_mut());
+        let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        let other = materials.add(StandardMaterial::default());
+        let shell = materials.add(StandardMaterial {
+            base_color_texture: Some(Handle::default()),
+            ..default()
+        });
+        app.world_mut()
+            .entity_mut(skin)
+            .insert(MeshMaterial3d(shell.clone()));
+        app.update();
+        let materials = app.world().resource::<Assets<StandardMaterial>>();
+        assert_eq!(materials.get(&other).unwrap().emissive, LinearRgba::BLACK);
+        let skin = materials.get(&shell).unwrap();
+        assert!(skin.emissive.red > 1.);
+        assert_eq!(skin.emissive_texture, skin.base_color_texture);
     }
 
     #[test]

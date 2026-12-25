@@ -16,6 +16,9 @@ pub(super) struct FpCamera;
 #[derive(Component)]
 pub(super) struct ExtractionPillar;
 
+#[derive(Component)]
+pub(super) struct Coaming;
+
 /// Anchor the render frame on the round's locale (rl#334/rl#354): world-frame f32
 /// coordinates quantize at ~0.5–2 mm out at the rl#305 corners — boiling speckle
 /// in the detail octaves, and per-frame judder of everything near a walking eye —
@@ -89,6 +92,20 @@ fn pickup_mesh(pos: Pos, terrain: &crab_world::terrain::TerrainGrid) -> Mesh {
             .translated_by(Vec3::Y * (PILLAR_HEIGHT * 0.5)),
     )
     .unwrap();
+    for height in [0.51, 0.60, 0.69] {
+        for axis in [Vec3::X, Vec3::Z] {
+            for side in [-1., 1.] {
+                let direction = (Vec3::Y - axis * side).normalize();
+                ring.merge(
+                    &Mesh::from(Cuboid::new(0.016, 0.066, 0.016)).transformed_by(
+                        Transform::from_translation(axis * side * 0.023 + Vec3::Y * height)
+                            .with_rotation(Quat::from_rotation_arc(Vec3::Y, direction)),
+                    ),
+                )
+                .unwrap();
+            }
+        }
+    }
     ring
 }
 
@@ -110,15 +127,48 @@ pub(super) fn spawn_world(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let casing = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.045, 0.11, 0.17),
+        metallic: 0.42,
+        perceptual_roughness: 0.32,
+        ..default()
+    });
+    commands
+        .spawn((
+            DespawnOnExit(AppPhase::Playing),
+            ExtractionPillar,
+            Mesh3d::default(),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::srgb(0.1, 0.95, 0.3),
+                emissive: LinearRgba::new(0.0, 2.2, 0.4, 1.0),
+                ..default()
+            })),
+        ))
+        .with_children(|post| {
+            for (radius, height, y) in [
+                (0.038, 0.055, 0.0275),
+                (0.028, 0.018, 0.075),
+                (0.018, 0.28, 0.24),
+                (0.028, 0.018, 0.405),
+                (0.038, 0.018, 0.44),
+            ] {
+                post.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(radius, height))),
+                    MeshMaterial3d(casing.clone()),
+                    Transform::from_xyz(0., y, 0.),
+                ));
+            }
+        });
     commands.spawn((
         DespawnOnExit(AppPhase::Playing),
-        ExtractionPillar,
-        Mesh3d::default(),
+        Coaming,
+        Mesh3d(meshes.add(coaming_mesh())),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.1, 0.95, 0.3),
-            emissive: LinearRgba::new(0.0, 2.2, 0.4, 1.0),
+            unlit: true,
             ..default()
         })),
+        bevy::light::NotShadowCaster,
+        Visibility::Hidden,
     ));
     spawn_tag(&mut commands, WorldTag::Pickup);
     spawn_tag(&mut commands, WorldTag::Sally);
@@ -151,6 +201,66 @@ pub(super) fn spawn_world(
     });
 }
 
+fn coaming_mesh() -> Mesh {
+    let strip = |x, y, width, height, angle, color: [f32; 4]| {
+        let mut mesh = Mesh::from(Cuboid::new(width, height, 0.015)).transformed_by(
+            Transform::from_xyz(x, y, -1.).with_rotation(Quat::from_rotation_z(angle)),
+        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![color; mesh.count_vertices()]);
+        mesh
+    };
+    let metal = [0.012, 0.027, 0.054, 1.];
+    let rim = [0.08, 0.17, 0.24, 1.];
+    let mut frame = strip(0., -0.463, 0.92, 0.14, 0., metal);
+    frame
+        .merge(&strip(0., -0.389, 0.86, 0.008, 0., rim))
+        .unwrap();
+    for side in [-1., 1.] {
+        frame
+            .merge(&strip(side * 0.66, -0.39, 0.53, 0.15, side * 0.32, metal))
+            .unwrap();
+        frame
+            .merge(&strip(side * 0.64, -0.315, 0.46, 0.012, side * 0.32, rim))
+            .unwrap();
+        for i in 0..3 {
+            let x = i as f32 * 0.042;
+            frame
+                .merge(
+                    &strip(
+                        side * (0.53 + x),
+                        -0.377 + x * 0.33,
+                        0.03,
+                        0.013,
+                        side * 0.32,
+                        [1., 0.55, 0.08, 1.],
+                    )
+                    .translated_by(Vec3::Z * 0.003),
+                )
+                .unwrap();
+        }
+    }
+    frame.transformed_by(Transform::from_scale(Vec3::splat(0.012)))
+}
+
+#[test]
+fn cockpit_rim_leaves_the_flight_path_clear() {
+    let mesh = coaming_mesh();
+    let tan = (fp_perspective().fov * 0.5).tan();
+    let mut visible = false;
+    for &[x, y, z] in mesh
+        .attribute(Mesh::ATTRIBUTE_POSITION)
+        .unwrap()
+        .as_float3()
+        .unwrap()
+    {
+        assert!(-z > FP_NEAR);
+        let half = -z * tan;
+        assert!(y < -half * 0.53);
+        visible |= y > -half && x.abs() < half * 1.6;
+    }
+    assert!(visible);
+}
+
 fn runner_mesh() -> Mesh {
     let ball = Sphere::new(1.).mesh().uv(12, 8);
     let part = |x, y, z, width, height, depth, rgba: [f32; 4]| {
@@ -160,7 +270,7 @@ fn runner_mesh() -> Mesh {
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![rgba; mesh.count_vertices()]);
         mesh
     };
-    let cyan = [0.01, 0.75, 1., 1.];
+    let cyan = [0.01, 0.82, 1., 1.];
     let navy = [0.015, 0.06, 0.14, 1.];
     let helmet = [1.; 4];
     let mut body = part(0., 0.04, 0., 0.32, 0.46, 0.24, cyan);
@@ -168,7 +278,15 @@ fn runner_mesh() -> Mesh {
         .unwrap();
     body.merge(&part(0., 0.35, 0.09, 0.29, 0.16, 0.19, navy))
         .unwrap();
+    body.merge(&part(0., 0.07, -0.11, 0.25, 0.29, 0.14, navy))
+        .unwrap();
+    body.merge(&part(0., 0.08, -0.155, 0.18, 0.16, 0.07, cyan))
+        .unwrap();
     for side in [-1., 1.] {
+        body.merge(&part(side * 0.16, 0.35, 0., 0.06, 0.14, 0.14, cyan))
+            .unwrap();
+        body.merge(&part(side * 0.09, -0.44, 0.06, 0.15, 0.12, 0.21, navy))
+            .unwrap();
         body.merge(&part(side * 0.09, -0.29, 0., 0.135, 0.42, 0.16, cyan))
             .unwrap();
         body.merge(&part(side * 0.20, 0.05, 0., 0.11, 0.33, 0.14, helmet))
@@ -529,6 +647,13 @@ type AvatarXf<'w, 's> = Query<
 >;
 type CamXf<'w, 's> = Query<'w, 's, &'static mut Transform, With<FpCamera>>;
 
+type CoamingXf<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Visibility),
+    (With<Coaming>, Without<FpCamera>, Without<PlayerAvatar>),
+>;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_transforms(
     state: NonSend<GameState>,
@@ -541,6 +666,7 @@ pub(super) fn apply_transforms(
     remote_crafts: Res<super::remote_vehicles::RemoteVehicle>,
     mut avatars: AvatarXf,
     mut cam_q: CamXf,
+    mut coaming: CoamingXf,
     time: Res<Time>,
     // Smoothed eye height (0 = uninitialized): the stand↔slide crouch eases at
     // [`SLIDE_EYE_RATE`] instead of cutting, so the dip reads as a body motion.
@@ -575,7 +701,8 @@ pub(super) fn apply_transforms(
     }
 
     if let Ok(mut cam) = cam_q.single_mut() {
-        if let Some(pose) = vehicle.cockpit_sample(clock.tick, alpha) {
+        let cockpit = vehicle.cockpit_sample(clock.tick, alpha);
+        if let Some(pose) = cockpit {
             *cam = cockpit_camera(pose, *origin);
         } else if let Some(now) = sim.player(local) {
             let prev = state.prev.players.get(&local).copied().unwrap_or(now);
@@ -606,6 +733,14 @@ pub(super) fn apply_transforms(
             *cam = Transform::from_translation(eye).looking_at(eye + look_dir, Vec3::Y);
         }
         clamp_camera_above_terrain(&mut cam, &terrain, *origin);
+        for (mut pose, mut visibility) in &mut coaming {
+            *pose = *cam;
+            *visibility = if cockpit.is_some() {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        }
     }
 }
 
