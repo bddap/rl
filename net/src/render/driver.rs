@@ -1205,7 +1205,10 @@ mod tests {
 
     #[test]
     fn sally_follows_the_authoritative_restart_layout() {
-        use super::super::sally::{capture, tests::install_fixture};
+        use super::super::sally::{
+            capture,
+            tests::{holding_rest, install_fixture},
+        };
         let mut app = host_with_stamp(0, net_proto::SyncStamp::for_game(true));
         let world = app.world_mut();
         let tick = |w: &mut World| {
@@ -1215,6 +1218,11 @@ mod tests {
         let skin = install_fixture(world);
         tick(world);
         tick(world);
+        assert!(holding_rest(world));
+        world.resource_mut::<super::PendingInput>().rattle = true;
+        tick(world);
+        tick(world);
+        assert!(!holding_rest(world));
         let first = capture(world).unwrap();
         assert_eq!(first.spawn_tick, 0);
         assert_eq!(world.get::<Visibility>(skin), Some(&Visibility::Visible));
@@ -1232,7 +1240,8 @@ mod tests {
         tick(world);
         assert_eq!(world.get::<Visibility>(skin), Some(&Visibility::Visible));
         let next = capture(world).unwrap();
-        assert_eq!(next.spawn_tick, 3);
+        assert_eq!(next.spawn_tick, 5);
+        assert!(holding_rest(world));
         assert_ne!(first.bones, next.bones);
         let player = world
             .non_send::<GameState>()

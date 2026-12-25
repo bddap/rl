@@ -245,7 +245,9 @@ impl Servos {
         };
         servos.for_each_servo(world, |data, _| {
             data.set_motor_model(JointAxis::AngX, MotorModel::ForceBased)
-                .set_motor_max_force(JointAxis::AngX, torque_max);
+                .set_motor_max_force(JointAxis::AngX, torque_max)
+                // Dampen the landing until the first policy command takes over.
+                .set_motor_position(JointAxis::AngX, 0., stiffness, 10. * servos.damping);
         });
         Ok(servos)
     }

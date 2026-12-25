@@ -6,7 +6,7 @@ use bevy::{
     mesh::skinning::SkinnedMesh,
     prelude::*,
 };
-use bevy_rapier3d::prelude::{RapierMultibodyJointHandle, ReadRapierContext};
+use bevy_rapier3d::prelude::{RapierMultibodyJointHandle, ReadRapierContext, Sleeping, Velocity};
 use crab_world::vehicle::{VEHICLE_HALF, Vehicle, VehicleKind};
 use crab_world::{
     eval::{Policy, Servos, Task, model_left},
@@ -120,7 +120,15 @@ fn spawn(world: &mut World, skeleton: &Skeleton) -> Body {
     at.translation.y = lift + 0.01;
     let mut commands = world.commands();
     let bones = skeleton.spawn(&mut commands, at);
-    Servos::wake(&mut commands, &bones);
+    for &bone in &bones {
+        commands.entity(bone).insert((
+            Velocity::zero(),
+            Sleeping {
+                time_until_sleep: 0.05,
+                ..default()
+            },
+        ));
+    }
     world.flush();
     Body {
         spawn_tick: world.non_send::<GameState>().client.sim().tick(),
@@ -155,6 +163,10 @@ pub(super) fn drive(world: &mut World) {
             Servos::attach(world, skeleton, &body.bones).expect("validated joints")
         });
         let sim = world.non_send::<GameState>().coord.server().unwrap().sim();
+        // Correcting small shifts of weight with walking strides can roll the shell.
+        if sim.extraction().rattled_at().is_none() {
+            return;
+        }
         let away = sim.extraction().drawing_sally(sim.tick());
         let root = world.get::<Transform>(body.bones[0]).unwrap();
         let offset = (root.translation - body.gate).dot(body.left);
@@ -166,6 +178,11 @@ pub(super) fn drive(world: &mut World) {
         } else {
             Task::Stand
         };
+        if body.tick == 0 {
+            for &bone in &body.bones {
+                world.entity_mut(bone).insert(Sleeping::disabled());
+            }
+        }
         let obs = servos.observe(world, skeleton, task, body.tick, body.left);
         let mut action = vec![0.; obs.hinges.len()];
         driver.act(&obs, &mut action);
@@ -334,6 +351,26 @@ pub(super) mod tests {
         assert!(beyond_lane(&claw, &pose(0.22), gate, Vec3::Z));
     }
 
+    pub(in crate::render) fn holding_rest(world: &mut World) -> bool {
+        use bevy_rapier3d::prelude::{JointAxis, RapierContextJoints};
+        let mut contexts = world.query::<&RapierContextJoints>();
+        let joints = &contexts.single(world).unwrap().multibody_joints;
+        let body = world.resource::<Sally>().body.as_ref().unwrap();
+        body.bones[1..].iter().all(|&bone| {
+            let handle = world.get::<RapierMultibodyJointHandle>(bone).unwrap();
+            let (rig, index) = joints.get(handle.0).unwrap();
+            let motor = rig
+                .link(index)
+                .unwrap()
+                .joint
+                .data
+                .motor(JointAxis::AngX)
+                .unwrap();
+            assert!(motor.stiffness > 0.);
+            motor.target_pos == 0.
+        })
+    }
+
     pub(in crate::render) fn check_crossing(world: &mut World) {
         use bevy::ecs::system::RunSystemOnce;
         use net_proto::sim::Lane;
@@ -390,7 +427,8 @@ pub(super) mod tests {
             }
         }
         let skeleton = Skeleton { bones };
-        let actor = Actor::new(&Anatomy::new(&skeleton).unwrap());
+        let mut actor = Actor::new(&Anatomy::new(&skeleton).unwrap());
+        actor.weights.fill(0.1);
         let driver = Driver::new(&skeleton, actor).unwrap();
         let view = View {
             skin: world.spawn(Visibility::Hidden).id(),

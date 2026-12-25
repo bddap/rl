@@ -285,14 +285,15 @@ Peers must agree on whether Sally is enabled, including when joining a live
 round. Without the option the game runs without Sally.
 
 With Sally enabled the game draws a level start on the terrain. Sally
-guards the centre of the gate. At 64 Hz the host asks the actor to stand
-or walk laterally toward the gate centre or the [rattling bank](rescue.md#drawing-sally-away)
-0.40 m to one side. The actor sees height above
+guards the gate with her joint motors holding their rest angles. A successful
+[rattle](rescue.md#drawing-sally-away) starts the trained actor at 64 Hz.
+It steers toward the bank 0.40 m to one side and then back to the gate.
+The actor sees height above
 terrain under the carapace. Its targets pass through the same servo filter
 as in evaluation. Craft and crab share the host's physics world. While Sally is active, each
 30 Hz craft frame includes her spawn tick and 61 world poses in skin order
 (1,716 bytes per tick). A late joiner can render the next complete pose.
-Retry removes the bodies and starts the policy again at the new spawn.
+Retry respawns Sally at rest until the next successful rattle.
 The spawn tick resets interpolation even if the empty retry frame is lost.
 
 The browser packer reads only [the public manifest](../net/required-assets.txt).
