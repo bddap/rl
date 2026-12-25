@@ -79,6 +79,7 @@ fn finish_offscreen_app(app: &mut App, cfg: ScreenshotConfig) {
                 reconcile_avatars,
                 apply_transforms,
                 place_extraction_pillar,
+                super::scene::snapper_pose,
                 super::inbound::update,
                 super::inbound::update_bank,
                 apply_shot_cam_offset,

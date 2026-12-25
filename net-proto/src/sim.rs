@@ -564,13 +564,23 @@ impl ExtractionPoint {
         self.rattled_at().is_some_and(|t| tick - t < 8 * TICK_HZ)
     }
 
-    pub fn gate(self) -> Pos {
-        let (side, forward) = self.route.pickup();
-        let (x, z) = rotate(side, forward - GATE_DISTANCE, self.gate_yaw.into());
+    pub const SNAPPER_REACH: i64 = 8 * UNIT / 100;
+
+    fn behind_pickup(self, side: i64, forward: i64) -> Pos {
+        let (x, z) = rotate(side, forward, self.gate_yaw.into());
         Pos {
             x: self.pos.x.saturating_sub(x),
             z: self.pos.z.saturating_sub(z),
         }
+    }
+
+    pub fn snapper(self) -> Option<Pos> {
+        (self.route == Route::FarBank).then(|| self.behind_pickup(0, 9 * UNIT / 10))
+    }
+
+    pub fn gate(self) -> Pos {
+        let (side, forward) = self.route.pickup();
+        self.behind_pickup(side, forward - GATE_DISTANCE)
     }
 
     // Far Bank takes about 33 seconds on foot. The low pass takes about six.
@@ -836,12 +846,13 @@ impl Sim {
             return false;
         }
 
+        let snapper = self.extraction.snapper();
         for (id, p) in self.players.iter_mut() {
             if p.status != PlayerStatus::InPlay {
                 continue;
             }
             let inp = inputs[id];
-            Self::advance_player(p, inp);
+            Self::advance_player(p, inp, snapper);
         }
 
         // A piloting player IS its craft (rl#258): its walker rides the craft's sim-space
@@ -933,7 +944,7 @@ impl Sim {
         false
     }
 
-    fn advance_player(p: &mut Player, inp: Input) {
+    fn advance_player(p: &mut Player, inp: Input, snapper: Option<Pos>) {
         let dyaw =
             (inp.look_yaw as i64 * MAX_YAW_TURNS_PER_TICK as i64 / Input::AXIS_SCALE as i64) as i32;
         p.yaw = trig::wrap_turns(p.yaw + dyaw);
@@ -1016,6 +1027,17 @@ impl Sim {
             p.vel.z = vz * speed / denom;
             p.vel.y = 0;
         }
+        if let Some(c) = snapper {
+            let dx = p.pos.x - c.x;
+            let dz = p.pos.z - c.z;
+            let next = dist2_i128(dx + p.vel.x, dz + p.vel.z);
+            // The claws catch inward steps. A runner landing inside can always walk out.
+            if next <= (ExtractionPoint::SNAPPER_REACH as i128).pow(2) && next < dist2_i128(dx, dz)
+            {
+                p.vel = Vel::default();
+                p.sliding = false;
+            }
+        }
         p.move_on_tile();
         // A grounded step absorbs terrain drops up to [`STEP_DOWN_MAX`]; past that the
         // ground fell away — go airborne from the old height instead of snapping down
@@ -1040,7 +1062,7 @@ impl Sim {
         if let Some(p) = self.players.get_mut(&id)
             && p.status == PlayerStatus::InPlay
         {
-            Self::advance_player(p, inp);
+            Self::advance_player(p, inp, self.extraction.snapper());
         }
     }
 
@@ -1239,6 +1261,8 @@ mod tests {
     #[test]
     fn sprint_stays_on_the_tile() {
         let mut sim = Sim::new(268, &players(1));
+        sim.players.get_mut(&PlayerId(0)).unwrap().pos =
+            sim.spawn_frame.place(2 * SPAWN_SLOT_PITCH, 0);
         let inputs = BTreeMap::from([(PlayerId(0), Input::new(0.0, 1.0, 0.0, buttons::SPRINT))]);
         for _ in 0..2571 {
             step_on_foot(&mut sim, &inputs);
@@ -2138,6 +2162,7 @@ mod tests {
         catch_line(&mut sim, runner);
         restart(&mut sim);
         assert_eq!(sim.extraction.route, Route::Switchback);
+        assert_eq!(sim.extraction.snapper(), None);
         assert!(!release(&mut sim, 30));
         assert_eq!(sim.extraction.line_arrival, None);
         restart(&mut sim);
@@ -2212,7 +2237,30 @@ mod tests {
     }
 
     #[test]
-    fn the_runner_can_sprint_from_the_rattle_to_an_early_line() {
+    fn a_runner_inside_the_claws_can_step_out_on_host_and_predictor() {
+        let id = PlayerId(0);
+        let mut sim = Sim::new(1234, &[id]);
+        let c = sim.extraction.snapper().unwrap();
+        let runner = sim.players.get_mut(&id).unwrap();
+        runner.pos = Pos {
+            x: c.x,
+            z: c.z - ExtractionPoint::SNAPPER_REACH / 2,
+        };
+        runner.yaw = 0;
+        let start = runner.pos;
+        for forward in [1., -1.] {
+            let input = Input::new(0., forward, 0., buttons::SPRINT);
+            let mut predicted = sim.clone();
+            predicted.predict_player(id, input);
+            step_on_foot(&mut sim, &BTreeMap::from([(id, input)]));
+            assert_eq!(predicted.players[&id], sim.players[&id]);
+            let travel = if forward > 0. { 0 } else { SPRINT_SPEED };
+            assert_eq!(sim.players[&id].pos.z, start.z - travel);
+        }
+    }
+
+    #[test]
+    fn sprint_from_the_rattle_needs_a_detour_to_catch_an_early_line() {
         let runner = PlayerId(1);
         let mut sim = Sim::for_game(1234, &players(2), true);
         let mut input = neutral_for(&sim);
@@ -2229,10 +2277,39 @@ mod tests {
         }
         assert!(sim.extraction.within_line_sprint(sim.players[&runner].pos));
         sim.extraction.line_arrival = Some(sim.tick);
-        for _ in 0..29 * TICK_HZ {
+        for _ in 0..25 * TICK_HZ {
             step_on_foot(&mut sim, &input);
         }
-        assert_eq!(sim.outcome, Outcome::Extracted);
+        let stopped = sim.players[&runner];
+        let c = sim.extraction.snapper().unwrap();
+        let range = dist2_i128(stopped.pos.x - c.x, stopped.pos.z - c.z).isqrt();
+        assert!(
+            (ExtractionPoint::SNAPPER_REACH..=ExtractionPoint::SNAPPER_REACH + SPRINT_SPEED)
+                .contains(&(range as i64))
+        );
+        assert_eq!(stopped.vel, Vel::default());
+        for side in [-1., 1.] {
+            let mut around = sim.clone();
+            let mut steer = input.clone();
+            for (strafe, forward, ticks) in
+                [(side, 0., 14), (0., 1., 28), (-side, 0., 14), (0., 1., 90)]
+            {
+                steer.insert(
+                    runner,
+                    Input::new(strafe, forward, 0., buttons::SPRINT | buttons::ACTION),
+                );
+                for _ in 0..ticks {
+                    step_on_foot(&mut around, &steer);
+                }
+            }
+            assert_eq!(around.outcome, Outcome::Extracted);
+        }
+        for _ in 0..5 * TICK_HZ {
+            step_on_foot(&mut sim, &input);
+        }
+        assert_eq!(sim.players[&runner].pos, stopped.pos);
+        assert!(!sim.extraction.line_open(sim.tick));
+        assert_eq!(sim.outcome, Outcome::Ongoing);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use super::driver::{GameState, LocalVehicle, RenderClock};
 use super::input::{CameraPitch, CameraYaw};
 use super::pose::Pose;
 use super::*;
-use net_proto::sim::{EXTRACT_RADIUS, Route, UNIT};
+use net_proto::sim::{EXTRACT_RADIUS, ExtractionPoint, Route, TICK_HZ, UNIT};
 
 #[derive(Component)]
 pub(super) struct Party;
@@ -138,11 +138,115 @@ pub(super) fn place_extraction_pillar(
     }
 }
 
+const SNAPPER_RADIUS: f32 = ExtractionPoint::SNAPPER_REACH as f32 / UNIT as f32;
+
+#[derive(Component)]
+pub(super) struct Snapper;
+
+#[derive(Component)]
+pub(super) struct Pincer(f32);
+
+pub(super) fn snapper_pose(
+    state: NonSend<GameState>,
+    terrain: Res<crab_world::terrain::Terrain>,
+    origin: Res<super::RenderOrigin>,
+    body: Single<(&mut Transform, &mut Visibility), With<Snapper>>,
+    mut claws: Query<(&Pincer, &mut Transform), Without<Snapper>>,
+) {
+    let sim = state.client.sim();
+    let ex = sim.extraction();
+    let (mut pose, mut visible) = body.into_inner();
+    let Some(pos) = ex.snapper() else {
+        *visible = Visibility::Hidden;
+        return;
+    };
+    *visible = Visibility::Inherited;
+    pose.translation = place_over(pos, 0., &terrain, *origin);
+    pose.rotation = Quat::from_rotation_y(trig_client::turns_to_radians(ex.gate_yaw.into()));
+    let alert = sim.players().any(|(_, p)| {
+        let (x, z) = p.pos().rel_meters(pos);
+        p.alt() == 0 && x.hypot(z) < 6. * SNAPPER_RADIUS
+    });
+    let phase = (sim.tick() % TICK_HZ) as f32 * std::f32::consts::TAU / TICK_HZ as f32;
+    let lift = if alert {
+        0.55 + 0.5 * phase.sin()
+    } else {
+        0.1 * phase.sin()
+    };
+    for (side, mut claw) in &mut claws {
+        claw.rotation = Quat::from_rotation_y(side.0 * lift) * Quat::from_rotation_z(side.0 * lift);
+    }
+}
+
+fn spawn_snapper(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let ball = meshes.add(Sphere::new(1.).mesh().uv(16, 10));
+    let coral = materials.add(StandardMaterial {
+        base_color: Color::srgb(1., 0.14, 0.035),
+        emissive: LinearRgba::new(0.65, 0.035, 0., 1.),
+        ..default()
+    });
+    let gold = materials.add(Color::srgb(1., 0.8, 0.16));
+    let ink = materials.add(Color::srgb(0.035, 0.012, 0.08));
+    let oval = |material: &Handle<StandardMaterial>, pos, size| {
+        (
+            Mesh3d(ball.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(pos).with_scale(size),
+        )
+    };
+    commands
+        .spawn((
+            DespawnOnExit(AppPhase::Playing),
+            Snapper,
+            Transform::from_scale(Vec3::splat(SNAPPER_RADIUS)),
+            Visibility::Hidden,
+        ))
+        .with_children(|body| {
+            body.spawn(oval(&coral, Vec3::Y * 0.28, Vec3::new(0.61, 0.34, 0.49)));
+            for s in [-1., 1.] {
+                for z in [-0.23, 0.08, 0.39] {
+                    let mut leg = oval(
+                        &ink,
+                        Vec3::new(s * 0.59, 0.12, z),
+                        Vec3::new(0.37, 0.06, 0.08),
+                    );
+                    leg.2.rotate_z(-s * 0.5);
+                    body.spawn(leg);
+                }
+                let eye = Vec3::new(s * 0.23, 0.59, -0.24);
+                body.spawn(oval(&gold, eye, Vec3::splat(0.16)));
+                body.spawn(oval(&ink, eye - Vec3::Z * 0.105, Vec3::splat(0.095)));
+                body.spawn((
+                    Pincer(s),
+                    Transform::from_xyz(s * 0.32, 0.31, -0.39),
+                    Visibility::Inherited,
+                ))
+                .with_children(|claw| {
+                    claw.spawn(oval(&coral, Vec3::X * s * 0.33, Vec3::new(0.32, 0.2, 0.2)));
+                    for y in [-1., 1.] {
+                        let mut tip = oval(
+                            &gold,
+                            Vec3::new(s * 0.31, y * 0.14, -0.19),
+                            Vec3::new(0.1, 0.08, 0.2),
+                        );
+                        tip.2.rotate_x(y * 0.23);
+                        claw.spawn(tip);
+                    }
+                });
+            }
+        });
+}
+
 pub(super) fn spawn_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    spawn_snapper(&mut commands, &mut meshes, &mut materials);
     let casing = materials.add(StandardMaterial {
         base_color: Color::srgb(0.045, 0.11, 0.17),
         metallic: 0.42,

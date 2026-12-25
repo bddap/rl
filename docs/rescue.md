@@ -84,6 +84,12 @@ Keep holding **Rattle / extract** while the line is on its way.
 **LINE OPEN** means it has arrived. Flying over the post cannot finish
 the round.
 
+Past Sally, a small red snapper guards the straight path on Far Bank,
+90 cm before the post. When it raises its claws, veer left or right.
+If it stops you, step sideways beyond its 8 cm reach before turning toward
+the ring. Once the line opens, the countdown keeps running even if
+you’re blocked.
+
 In a Far Bank pair, sprint for the green post as soon as you pull the rattle.
 The run takes about 33 seconds. If the line arrives six seconds after the
 pull, you have about three seconds to correct course. The pilot should

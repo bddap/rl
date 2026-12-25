@@ -102,6 +102,7 @@ pub fn build_windowed_app(
                 reconcile_avatars,
                 apply_transforms,
                 place_extraction_pillar,
+                super::scene::snapper_pose,
                 super::scene::track_tags,
                 super::audio::drive_wind,
                 super::ambience::spawn_ambience,
