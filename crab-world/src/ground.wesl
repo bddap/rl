@@ -49,17 +49,23 @@ fn fragment(
     let base = pbr_input.material.base_color.rgb;
     let steep = 1.0 - normalize(in.world_normal).y;
 
-    var rgb = base;
+    var rgb = base * vec3(0.65, 0.88, 1.32);
 
     // Meso mottling (tens of meters): the mid-range octave gap between biome bands
     // and on-foot detail.
     let meso_n = vnoise(p / 26.0, 21u) * footprint_fade(26.0, fw)
         + vnoise(p / 9.0, 22u) * 0.7 * footprint_fade(9.0, fw);
+    // Echo the aurora down the slopes. Fade each ribbon before its edge aliases.
+    let drift = vnoise(p / 1.4, 34u);
+    let wave = abs(meso_n + 0.18 * drift);
+    let ribbon = (1.0 - smoothstep(0.03, 0.28, wave)) * footprint_fade(1.4, fw);
+    let violet = vec3(0.48, 0.09, 0.72);
+    rgb = mix(rgb, violet, clamp(2.2 * ribbon * strengths.x, 0.0, 1.0));
     rgb *= 1.0 + 0.35 * strengths.x * meso_n;
 
     // Grass clumps: darker tufted patches where the biome tint is green.
     let veg = clamp((base.g - max(base.r, base.b)) * 6.0, 0.0, 1.0);
-    let tuft = smoothstep(0.15, 0.75, vnoise(p / 1.4, 34u)) * veg * footprint_fade(1.4, fw);
+    let tuft = smoothstep(0.15, 0.75, drift) * veg * footprint_fade(1.4, fw);
     rgb *= 1.0 - 0.30 * strengths.y * tuft;
 
     // Sedimentary strata on steep faces, so cliffs read as layered rock instead of

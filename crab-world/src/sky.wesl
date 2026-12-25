@@ -47,7 +47,7 @@ fn fragment(in: SkyVertexOutput) -> @location(0) vec4<f32> {
     let dir = wdir * vec3(1.0, 1.0, -1.0);
     let m = moon(wdir);
     // The disc occludes the star field behind it (m.a is disc coverage).
-    let c = (base_gradient(dir) + milky_way(dir) + star(dir)) * (1.0 - m.a) + m.rgb;
+    let c = (base_gradient(dir) + aurora(dir) + star(dir)) * (1.0 - m.a) + m.rgb;
     return vec4(srgb_to_linear(clamp(c, vec3(0.0), vec3(1.0))), 1.0);
 }
 
@@ -122,11 +122,14 @@ fn base_gradient(dir: vec3<f32>) -> vec3<f32> {
     return mix(HORIZON, ZENITH, smoothstep(0.0, 0.9, abs(dir.y)));
 }
 
-fn milky_way(dir: vec3<f32>) -> vec3<f32> {
-    let pole = normalize(vec3(0.30, 0.86, -0.41));
-    let core = 1.0 - smoothstep(0.0, 0.45, abs(dot(dir, pole)));
-    let clouds = 0.4 + 0.6 * value_noise(dir * 7.0);
-    return vec3(0.16, 0.17, 0.24) * (core * core * clouds);
+fn aurora(dir: vec3<f32>) -> vec3<f32> {
+    let fold = value_noise(dir * 4.0);
+    let height = dir.y - 0.06 - 0.23 * fold;
+    let rays = value_noise(vec3(dir.xz * 96.0, dir.y * 3.0));
+    let curtain = smoothstep(-0.035, 0.01, height) * (1.0 - smoothstep(0.0, 0.29, height));
+    let hem = 1.0 - smoothstep(0.0, 0.028, abs(height));
+    let glow = mix(vec3(0.46, 0.13, 0.42), vec3(0.08, 0.28, 0.56), fold);
+    return glow * (curtain * (0.38 + rays) + hem * 0.48);
 }
 
 fn star(dir: vec3<f32>) -> vec3<f32> {

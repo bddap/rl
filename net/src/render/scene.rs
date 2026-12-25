@@ -121,6 +121,7 @@ pub(super) fn spawn_world(
         })),
     ));
     spawn_tag(&mut commands, WorldTag::Pickup);
+    spawn_tag(&mut commands, WorldTag::Sally);
 
     commands.spawn((
         DespawnOnExit(AppPhase::Playing),
@@ -184,6 +185,7 @@ pub(super) struct AvatarAssets {
 
 #[derive(Component)]
 pub(super) enum WorldTag {
+    Sally,
     Runner(Entity),
     Pickup,
 }
@@ -270,6 +272,7 @@ pub(super) fn track_tags(
     scale: Res<UiScale>,
     pillar: Single<&Transform, With<ExtractionPillar>>,
     vehicle: Res<LocalVehicle>,
+    sally: Query<&Transform, With<super::sally::SallyRoot>>,
     avatars: Query<(&PlayerAvatar, &Transform, &Visibility), Without<WorldTag>>,
     mut tags: Query<(
         Entity,
@@ -294,6 +297,15 @@ pub(super) fn track_tags(
     for (tag_entity, tag, mut node, mut text, mut tint, mut visible) in &mut tags {
         *visible = Visibility::Hidden;
         let (target, color, title, status) = match tag {
+            WorldTag::Sally => {
+                let Ok(root) = sally.single() else { continue };
+                (
+                    root.translation,
+                    Color::srgb(1., 0.39, 0.32),
+                    format!("SALLY  {:.1}m", root.translation.distance(view.translation)),
+                    "",
+                )
+            }
             WorldTag::Runner(entity) => {
                 let Ok((id, body, visibility)) = avatars.get(*entity) else {
                     commands.entity(tag_entity).despawn();
@@ -375,7 +387,11 @@ pub(super) fn track_tags(
         occupied.push(anchor);
         node.left = px(anchor.x);
         node.top = px(anchor.y);
-        let label = format!("{title}{direction}\n{status}");
+        let mut label = format!("{title}{direction}");
+        if !status.is_empty() {
+            label.push('\n');
+            label.push_str(status);
+        }
         if text.0 != label {
             text.0 = label;
             tint.0 = color;
@@ -702,6 +718,80 @@ pub(super) fn spawn_fp_camera(mut commands: Commands) {
     ));
 }
 
+#[cfg(test)]
+fn tag_view(local: PlayerId) -> App {
+    use bevy::camera::CameraProjection;
+
+    let mut app = App::new();
+    super::driver::install_round(app.world_mut(), ClientSim::new(7, &[local], local), None);
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_systems(Startup, spawn_world)
+        .init_resource::<UiScale>()
+        .add_systems(Update, (reconcile_avatars, track_tags).chain());
+    let mut camera = Camera::default();
+    camera.computed.clip_from_view = PerspectiveProjection {
+        fov: std::f32::consts::FRAC_PI_2,
+        aspect_ratio: 1280. / 720.,
+        ..fp_perspective()
+    }
+    .get_clip_from_view();
+    camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+        physical_size: UVec2::new(1280, 720),
+        ..default()
+    });
+    app.world_mut()
+        .spawn((FpCamera, camera, Transform::default()));
+
+    app
+}
+
+#[test]
+fn sally_label_follows_the_root_and_clears_between_poses() {
+    use super::sally;
+    use net_proto::vehicles::{BonePose, SALLY_BONES, SallyPose};
+
+    let mut app = tag_view(PlayerId(0));
+    sally::tests::install_fixture(app.world_mut());
+    app.add_systems(Update, sally::render.before(track_tags));
+    for (step, sample) in [
+        (1, Some(([-3., 0., -4.], "SALLY  5.0m", 370.))),
+        (2, Some(([3., 0., -4.], "SALLY  5.0m", 910.))),
+        (3, None),
+        (4, Some(([-6., 0., 8.], "SALLY  10.0m  < BACK", 174.))),
+    ] {
+        let pose = sample.map(|(pos, _, _)| {
+            let mut poses = Box::new(
+                [BonePose {
+                    pos: [0.; 3],
+                    rot: Quat::IDENTITY.to_array(),
+                }; SALLY_BONES],
+            );
+            poses[0].pos = pos;
+            SallyPose {
+                spawn_tick: if step < 3 { 0 } else { 3 },
+                bones: poses,
+            }
+        });
+        app.world_mut().resource_mut::<RenderClock>().tick = step + 2;
+        sally::publish(app.world_mut(), step, pose.as_ref());
+        app.update();
+        let world = app.world_mut();
+        let (_, label, visible, node) = world
+            .query::<(&WorldTag, &Text, &Visibility, &Node)>()
+            .iter(world)
+            .find(|(tag, ..)| matches!(tag, WorldTag::Sally))
+            .unwrap();
+        if let Some((_, expected, x)) = sample {
+            assert_eq!(*visible, Visibility::Visible);
+            assert_eq!(label.as_str(), expected);
+            assert!(matches!(node.left, Val::Px(left) if (left - x).abs() < 0.1));
+        } else {
+            assert_eq!(*visible, Visibility::Hidden);
+        }
+    }
+}
+
 #[test]
 fn party_follows_snapshots_through_departure_rejoin_and_retry() {
     use net_proto::sim::Sim;
@@ -710,21 +800,7 @@ fn party_follows_snapshots_through_departure_rejoin_and_retry() {
     let guest = PlayerId(1);
     let other = PlayerId(255);
     let party_view = |local| {
-        let mut app = App::new();
-        super::driver::install_round(app.world_mut(), ClientSim::new(7, &[local], local), None);
-        app.init_resource::<Assets<Mesh>>()
-            .init_resource::<Assets<StandardMaterial>>()
-            .add_systems(Startup, spawn_world)
-            .init_resource::<UiScale>()
-            .add_systems(Update, (reconcile_avatars, track_tags).chain());
-        let mut camera = Camera::default();
-        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
-            physical_size: UVec2::new(1280, 720),
-            ..default()
-        });
-        app.world_mut()
-            .spawn((FpCamera, camera, Transform::default()));
-
+        let mut app = tag_view(local);
         move |sim: &Sim, expected: &str| {
             app.world_mut()
                 .non_send_mut::<GameState>()
@@ -741,6 +817,10 @@ fn party_follows_snapshots_through_departure_rejoin_and_retry() {
             let mut runners = Vec::new();
             let mut pickups = Vec::new();
             for (tag, label, visibility) in tags.iter(world) {
+                if matches!(tag, WorldTag::Sally) {
+                    assert_eq!(*visibility, Visibility::Hidden);
+                    continue;
+                }
                 let WorldTag::Runner(entity) = tag else {
                     assert_eq!(*visibility, Visibility::Visible);
                     pickups.push(label.as_str());

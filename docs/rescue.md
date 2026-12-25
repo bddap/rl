@@ -75,7 +75,7 @@ With Sally enabled, stand within half a metre of the launch point and use
 **Rattle / extract** (left click or right trigger) to pull the bank
 rattle. Both players see **RATTLE HIT** or **RATTLE MISS**. After a
 miss, get back in range and press again. It works once per round. A gold ring pulses at the sound source.
-Follow the red pointer over Sally. She walks toward the bank for up to
+Follow the red SALLY label and distance. She walks toward the bank for up to
 eight seconds, then heads back. Wait for **CENTRE LANE CLEAR** before
 committing to a low pass. Alone, pull first and board while she walks.
 

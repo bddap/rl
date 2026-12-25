@@ -48,8 +48,10 @@ struct Body {
     tick: usize,
 }
 
+#[derive(Component)]
+pub(super) struct SallyRoot;
+
 struct View {
-    pointer: Entity,
     spawn_tick: u64,
     skin: Entity,
     joints: Vec<Entity>,
@@ -80,14 +82,15 @@ pub(super) fn clear(world: &mut World) {
     // Keep the loaded skin across retries so texture decoding cannot hide the first contact.
     let skin = sally.view.as_mut().map(|view| {
         view.poses.fill(PoseWindow::default());
-        view.skin
+        (view.skin, view.joints[0])
     });
     if let Some(body) = body {
         for e in body.bones.into_iter().rev() {
             world.despawn(e);
         }
     }
-    if let Some(skin) = skin {
+    if let Some((skin, root)) = skin {
+        world.entity_mut(root).remove::<SallyRoot>();
         *world.get_mut::<Visibility>(skin).unwrap() = Visibility::Hidden;
     }
 }
@@ -241,27 +244,7 @@ fn skin(world: &mut World) -> View {
             bevy::camera::visibility::NoFrustumCulling,
         ))
         .id();
-    let mesh = world
-        .resource_mut::<Assets<Mesh>>()
-        .add(Cone::new(0.075, 0.13));
-    let material = world
-        .resource_mut::<Assets<StandardMaterial>>()
-        .add(StandardMaterial {
-            emissive: LinearRgba::new(3., 0.08, 0.03, 1.),
-            unlit: true,
-            base_color: Color::srgb(1., 0.12, 0.04),
-            ..default()
-        });
-    let pointer = world
-        .spawn((
-            ChildOf(skin),
-            Mesh3d(mesh),
-            MeshMaterial3d(material),
-            Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
-        ))
-        .id();
     View {
-        pointer,
         spawn_tick: 0,
         skin,
         joints,
@@ -277,6 +260,7 @@ pub(super) fn publish(world: &mut World, step: u64, pose: Option<&SallyPose>) {
     world.try_resource_scope(|world, mut sally: Mut<Sally>| {
         let view = sally.view.get_or_insert_with(|| skin(world));
         if view.poses[0].is_empty() {
+            world.entity_mut(view.joints[0]).insert(SallyRoot);
             *world.get_mut::<Visibility>(view.skin).unwrap() = Visibility::Visible;
         }
         view.adopt(step, sample);
@@ -307,12 +291,6 @@ pub(super) fn render(world: &mut World) {
     let offset = world.resource::<RenderOrigin>().offset_m();
     world.try_resource_scope(|world, sally: Mut<Sally>| {
         let Some(view) = &sally.view else { return };
-        if let Some(pose) = view.poses[0].sample(clock.tick, clock.frac) {
-            world
-                .get_mut::<Transform>(view.pointer)
-                .unwrap()
-                .translation = pose.pos - offset + Vec3::Y * 0.18;
-        }
         for (&e, window) in view.joints.iter().zip(view.poses.iter()) {
             if let Some(pose) = window.sample(clock.tick, clock.frac) {
                 *world.get_mut::<Transform>(e).unwrap() =
@@ -397,7 +375,6 @@ pub(super) mod tests {
         let actor = Actor::new(&Anatomy::new(&skeleton).unwrap());
         let driver = Driver::new(&skeleton, actor).unwrap();
         let view = View {
-            pointer: world.spawn(Transform::default()).id(),
             skin: world.spawn(Visibility::Hidden).id(),
             joints: (0..SALLY_BONES)
                 .map(|_| world.spawn(Transform::default()).id())
@@ -418,7 +395,6 @@ pub(super) mod tests {
     #[test]
     fn a_missing_retry_frame_cannot_blend_old_and_new_bones() {
         let mut view = View {
-            pointer: Entity::PLACEHOLDER,
             skin: Entity::PLACEHOLDER,
             joints: vec![],
             spawn_tick: 0,
